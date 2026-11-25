@@ -1,6 +1,7 @@
 # Fleet: quiet report
 
-Status: draft, awaiting the owner's review. Nothing is built.
+Status: approved by the owner 2026-11-25, with all three recommendations below. Nothing is built; the two crash
+assumptions are checked first.
 
 ## Intent
 
@@ -125,7 +126,7 @@ Delegated or precedent settling, overrules, messaging workers, quotas, a plain-E
 - `fix:`/`owner:` tags and repeat rules on refusals: a second contract; refusals are just asks here.
 - `| title:` on Runs lines: slugs read well enough.
 
-## Decisions for the owner
+## Decisions (owner accepted each recommendation, 2026-11-25)
 
 1. **Landings at run returns only, or also at each 90-minute deadline?** Returns can be hours apart. Recommend returns
    only (and whenever another event wakes the coordinator); it is the quieter one.
