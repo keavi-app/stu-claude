@@ -1,7 +1,7 @@
 # Fleet: quiet report
 
-Status: approved by the owner 2026-11-25, with all three recommendations below. Nothing is built; the two crash
-assumptions are checked first.
+Status: approved by the owner 2026-11-25, with all three recommendations below. Nothing is built. Before
+building: check on a live display that text sent just before a tool call is shown.
 
 ## Intent
 
@@ -73,9 +73,11 @@ message). The coordinator sends the text, then runs `report --sent <id>`, which 
 is not the pending one is refused (13) and changes nothing.
 
 - **Crash between print and send, or send and confirm:** the batch is still unconfirmed, so the next `report` prints
-  it again, with anything newer, headed `May repeat an earlier message.` Nothing is lost; a message may arrive twice.
+  it again, with anything newer, headed `May repeat an earlier message.` No printed item is lost; a message may arrive twice.
   "Sent" means the coordinator emitted it, not that it was read.
-- **Crash before an ask is added:** `next` leads back to the same step, which refuses again.
+- **Crash before an ask is added:** the coordinator runs `ask add` for a refusal, a `BLOCKED` return or an unclear
+  reply as soon as it appears, before any other step. A crash in that gap can still lose it: a retried step may act
+  again (a blocked settler may be dispatched again) rather than refuse again, and nothing recreates an unclear reply.
 - State is `<program>.report.json`: baselines, confirmed items, asks, the last number, and the pending batch; written
   atomically under the program lock. Unreadable is exit 3, never "nothing to report".
 
@@ -107,12 +109,12 @@ return handling, context, reading list), `tests/content_lint_test.sh`, `docs/fle
 ## Tests
 
 - Each item kind prints once after `--sent`, again without it; nothing new is `report: nothing`.
-- Crash at each step, a wrong id, unreadable state, two reports racing: no item is lost, and none is marked that was
+- Crash at each step, a wrong id, unreadable state, two reports racing: no recorded item is lost, and none is marked that was
   not printed. Ask numbers survive a restart and are never reused.
 - Scoreboards: lanes, torn lines, `Merged/readied:`, drops, no objective. Unparsed is never "landed".
 - Live board with no state; existing notices; `notice:` cases move from `next` to `report`.
 - `brief`, valid `answer` lines and board writes match today, and no ask kind goes unlisted.
-- Lints: the skill names `report`, `--sent` and `Open for you`, and no longer says "wave report".
+- Lints: the skill puts `ask add` first on a refusal, and names `report`, `--sent` and `Open for you`, and no longer says "wave report".
 
 ## Out of scope
 
