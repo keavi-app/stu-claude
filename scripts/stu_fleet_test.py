@@ -2433,6 +2433,49 @@ def test_set_limit():
     check("set-limit takes no --run", lfleet("board", "set-limit", PROG, "--run", "alpha", "--disk", "9G")[0], 2)
 
 
+
+def test_free_gb_without_a_config():
+    d = tempfile.mkdtemp()
+    subprocess.run(["git", "init", "-q", d], check=True)
+    cwd, saved = os.getcwd(), os.environ.pop("STU_FLEET_FREE_GB", None)
+    try:
+        os.chdir(d)
+        try:
+            got = stu_fleet.free_gb(os.path.join(d, "program.md"))
+        except stu_fleet.Fail as e:
+            got = "Fail: %s" % e
+        check("a disk floor reads the default run home when there is no Stu config", isinstance(got, float), True)
+    finally:
+        os.chdir(cwd)
+        if saved is not None:
+            os.environ["STU_FLEET_FREE_GB"] = saved
+        shutil.rmtree(d, ignore_errors=True)
+
+
+def test_set_limit_undo_on_error():
+    a = objective("sl9")
+    program([("alpha", a, "none", "none")], header=HEADER)
+    frozen = open(PROG, "rb").read()
+    real = stu_fleet.put_header
+    calls = []
+    def boom(path, prog, key, v):
+        calls.append(key)
+        if len(calls) == 2:
+            raise stu_fleet.Fail(stu_fleet.EXIT_ERROR, "simulated config error")
+        return real(path, prog, key, v)
+    stu_fleet.put_header = boom
+    try:
+        try:
+            stu_fleet.board_set_limit({"program": PROG, "models": "supervisor opus; judgment opus; fallback sonnet",
+                                       "disk": "50G"})
+            raised = False
+        except stu_fleet.Fail:
+            raised = True
+    finally:
+        stu_fleet.put_header = real
+    check("an error mid set-limit undoes the headers already written", (raised, calls == ["Models", "Disk floor"],
+          open(PROG, "rb").read() == frozen), (True, True, True))
+
 for t in (test_no_file_means_no_hold, test_lock_take_basics, test_hold_refuses_take,
           test_hold_returns_holder_and_records_landing, test_release_landed_during_hold,
           test_stale_holder_released_on_the_forge, test_forge_unreachable_refuses,
@@ -2446,6 +2489,7 @@ for t in (test_no_file_means_no_hold, test_lock_take_basics, test_hold_refuses_t
           test_limits_and_next, test_board_v4_and_draft, test_board_settled, test_skim_only_run_settles_to_done, test_settled_crash_and_guards, test_brief_and_answer, test_actuals, test_actuals_review_fixes, test_v2_board_migrates,
           test_judgment_jobs, test_design_verdict_loop, test_job_grammar,
           test_standing_limits_check, test_quota_cap_and_disk_floor, test_fable_cap_and_models,
+          test_free_gb_without_a_config, test_set_limit_undo_on_error,
           test_quota_reading_fails, test_set_limit):
     t()
 

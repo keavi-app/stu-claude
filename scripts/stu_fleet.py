@@ -205,12 +205,13 @@ numbered item lines already written, then a blank line, then one `Answer:` line 
 brief (`Answer: <slug>: fine | accept <a> | reverse <a>, <b> | talk about <z>` for one run, built
 from the items still shown, `Answer per
 run, one per line or separated by ';': <slug>: <answer>` for several); `brief: none` with no
-drafts. `answer` (read-only) splits `--line` on newlines and `;` into `<slug>: <answer>`
+drafts. `answer` (writes nothing but the limits log) splits `--line` on newlines and `;` into `<slug>: <answer>`
 segments (a segment with no slug belongs to the only run with a draft); it prints `answer <slug>
 | draft: <DRAFT path> | line: <answer>` for each answered run and `unanswered <slug>` for each
 drafted run left out, or exit 1 with `BLOCKED: <detail>` lines then `BLOCKED` for an unknown or
 draft-less slug, a slug twice, or an accept, reverse or talk about number outside 1..RULINGS or
-already written. It does not interpret the answer further.
+already written. It does not interpret the answer further. With a `Models:` header it takes a
+fresh reading and each `answer` line ends `| model: <judgment model>`.
 
 Limits, evaluated by one function for `next`, `spend`, `board relaunch` and `board judgment`:
 the cycle budget (used = sum of board `cycles`; limit = `Cycle budget:`, default the sum of the
@@ -228,9 +229,9 @@ home's volume) and append it to `<program>.limits.log`. At the quota cap or belo
 that would start or relaunch prints `wait <slug> — quota <q>% at cap <c>%` (`disk <n>G below floor
 <f>G`), a queued job `wait job <slug> — ...`, and one `owner fleet — ...` line follows; relaunch and
 judgment are refused 13. A live run is never stopped. At the Fable cap a seat whose model is `fable`
-uses the `fallback` model. A failed quota reading is not a hold: one `notice: quota reading failed
+or `inherit` uses the `fallback` model (opus or sonnet; a Fable cap needs a `Models:` line). A failed quota reading is not a hold: one `notice: quota reading failed
 (<why>); not enforcing the cap until a reading succeeds`. With a `Models:` header, `start`,
-`relaunch` and `judge` lines end `| model: <m>`; the coordinator passes exactly that value.
+`relaunch`, `judge` and `settle` lines end `| model: <m>`; the coordinator passes exactly that value.
 
 `next` prints, in Runs order, `start|wait|settle|owner|relaunch|live|done <slug>` lines (`—`
 separates the reason). A queued run that would start, and a `relaunch` run, become
@@ -1392,6 +1393,14 @@ def free_gb(program):
         return float(override)
     path = config_values().get("RUN_HOME")
     if not path:
+        # no Stu config: the default run home, as state_path resolves it
+        sys.path.insert(0, HERE)
+        import stu_env
+        try:
+            path = stu_env.resolve(require_config=False).get("RUN_HOME")
+        except stu_env.NotInRepo:
+            path = None
+    if not path:
         raise Fail(EXIT_ERROR, "cannot read free disk space: no run home resolved from the Stu "
                                "config (run /stu:init), so the Disk floor cannot be checked")
     while path and not os.path.exists(path) and os.path.dirname(path) != path:
@@ -1894,13 +1903,18 @@ def board_set_limit(a):
         before = {k: (prog["header"].get(k) or ("none",))[0] for k in new}
         with open(a["program"], encoding="utf-8", newline="") as f:
             original = f.read()
-        for key, v in new.items():
-            rc = put_header(a["program"], prog, key, v)
-            if rc:
-                # all or nothing: an earlier header in this call is undone too
+        done = False
+        try:
+            for key, v in new.items():
+                rc = put_header(a["program"], prog, key, v)
+                if rc:
+                    return rc
+                prog = load_program(a["program"])
+            done = True
+        finally:
+            if not done:
+                # all or nothing, on a refusal or an error: earlier headers in this call are undone
                 atomic_write(a["program"], original, prefix=".program-")
-                return rc
-            prog = load_program(a["program"])
         for key, v in new.items():
             print("fleet-board: %s %s -> %s" % (key.lower(), before[key], v))
         return 0
@@ -2717,7 +2731,7 @@ def cmd_next(sub, a):
     decided, shown_live = decide(prog, {b["slug"]: b for b in board}, cap, lim)
     lines += [decision_line(*d) + (
         model_suffix(lim, "supervisor") if d[1] in ("start", "relaunch") else
-        model_suffix(lim, "judgment") if d[1] in ("settle", "brief") else "") for d in decided]
+        model_suffix(lim, "judgment") if d[1] == "settle" else "") for d in decided]
     lines += decide_jobs(prog, lim)
     lines += ["owner fleet \u2014 %s" % h for h in standing_holds(lim)]
     lines += [text for _, text in fresh]
