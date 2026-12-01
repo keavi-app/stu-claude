@@ -82,7 +82,7 @@ The program file (docs/fleet-design.md, "The program file") carries the board in
     draft: <abs path|none> | written: <comma list of item numbers|none> |
     handoff: <abs path|none> | stop: <none|STOP-CONDITION verbatim>
   - fleet | judgment: <n> | agents: <n> | out: <n> | notices: <none|comma list of cycle-80,
-    cycle-100,judgment-80,judgment-100,stop-at>
+    cycle-100,judgment-80,judgment-100,stop-at,quota-80,fable-cap,quota-failed>
 
 After the run lines and before the fleet line come the job lines (v5), one per `## Judgment work`
 line, in that order:
@@ -1339,13 +1339,16 @@ def parse_models(v):
 
 
 def config_values():
-    """The Stu config's values for this repo, or {} when there is none or it cannot be read."""
+    """The Stu config's values for this repo, or {} when there is none. A config that exists but
+    is wrong surfaces its own message (exit 3)."""
     sys.path.insert(0, HERE)
     import stu_env
     try:
         return stu_env.resolve(require_config=True)
-    except Exception:
+    except stu_env.NoConfig:
         return {}
+    except Exception as e:
+        raise Fail(EXIT_ERROR, "cannot read the Stu config: %s" % e)
 
 
 def quota_command():
@@ -1384,7 +1387,10 @@ def free_gb(program):
     override = os.environ.get("STU_FLEET_FREE_GB")
     if override is not None:
         return float(override)
-    path = config_values().get("RUN_HOME") or os.path.dirname(os.path.abspath(program))
+    path = config_values().get("RUN_HOME")
+    if not path:
+        raise Fail(EXIT_ERROR, "cannot read free disk space: no run home resolved from the Stu "
+                               "config (run /stu:init), so the Disk floor cannot be checked")
     while path and not os.path.exists(path) and os.path.dirname(path) != path:
         path = os.path.dirname(path)
     try:
@@ -2699,8 +2705,9 @@ def cmd_next(sub, a):
     else:
         fresh = []
     decided, shown_live = decide(prog, {b["slug"]: b for b in board}, cap, lim)
-    lines += [decision_line(*d) + (model_suffix(lim, "supervisor") if d[1] in ("start", "relaunch") else "")
-              for d in decided]
+    lines += [decision_line(*d) + (
+        model_suffix(lim, "supervisor") if d[1] in ("start", "relaunch") else
+        model_suffix(lim, "judgment") if d[1] in ("settle", "brief") else "") for d in decided]
     lines += decide_jobs(prog, lim)
     lines += ["owner fleet \u2014 %s" % h for h in standing_holds(lim)]
     lines += [text for _, text in fresh]

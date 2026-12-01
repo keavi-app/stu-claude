@@ -185,8 +185,8 @@ live agent: stop it (operation 5) and retry.
   after it exits 0. A change to a header the program already has replaces that line in the copy.
   A refusal is fixed or reported, never shown as a line to paste.
 - `settle <slug>` or `settle <slug> owner-only`: dispatch a `stu:settler` (operation 2) with
-  `MODE: draft` and the objective path; the model is the judgment-model value (empty means
-  opus). The settler's dispatch lines (`agents/settler.md`) are the `MODE:` line, then the input it
+  `MODE: draft` and the objective path; the model is the `model:` printed on the `settle` line
+  when the program has a `Models:` header, else the judgment-model value (empty means opus). The settler's dispatch lines (`agents/settler.md`) are the `MODE:` line, then the input it
   names: the objective path for draft, the draft path and the owner's line verbatim for write.
   When a design job's `board verdict --done` answers a unit parked in that run, add one
   `PRE-ANSWERED:` line per such unit to that run's next `MODE: draft` dispatch. A run whose draft
@@ -217,7 +217,8 @@ live agent: stop it (operation 5) and retry.
   only in the next brief you send for a new answer. Other runs keep moving while it is open.
 - **The owner's answer.** Run `stu-fleet answer <program path> --line "<reply verbatim>"`. Exit 1:
   show its `BLOCKED` lines and ask again. For each line
-  `answer <slug> | draft: <path> | line: <text>`, dispatch a `stu:settler` with `MODE: write`,
+  `answer <slug> | draft: <path> | line: <text>`, dispatch a `stu:settler` with `MODE: write`
+  (the model is the `model:` that `next` printed on that run's `brief` line, else as for draft),
   the draft path and the text verbatim; save its return under the return directory's `settle/`; run
   `stu-fleet board settled <program path> --run <slug> --return <file>`. Exit 1 (the written
   return is malformed, or its DRAFT differs from the recorded draft): show the `BLOCKED` lines to
@@ -267,8 +268,10 @@ live agent: stop it (operation 5) and retry.
   budget allows the relaunch; never ask the owner to raise the cap for it. Then launch a supervisor with that nonce,
   exactly as for `start`, with its own deadline. A refusal (13) goes to the owner as printed.
 - `notice: ...`: a limit passed 80% or 100% (or Stop at passed). Tell the owner once, as printed;
-  the script prints each notice once ever.
-- `budget: ...` and `judgment-jobs: ...`: go in the wave report.
+  the script prints each notice once ever, except `quota-failed`, which prints again after a good
+  reading has intervened.
+- `budget: ...`, `judgment-jobs: ...` and, when a program sets them, `quota: ...`, `fable: ...` and
+  `disk: ...`: go in the wave report.
 - `lock: held by <pr> — <reason>; not released`: the merge lock holder could not be checked on
   the forge. Say so once in the wave report; the lock stays held and gates handle it.
 - `hold: set — <reason>`: the merge hold is set. Say so once in the wave report; gates refuse on

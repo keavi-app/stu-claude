@@ -2325,6 +2325,13 @@ def test_fable_cap_and_models():
     check("inherit is printed as the value", lfleet("next", PROG)[1][0], "start alpha | model: inherit")
     program(runs, header=HEADER, tail=j)
     check("no Models line leaves the lines as they were", lfleet("next", PROG)[1][:2], ["start alpha", "judge g1"])
+    sb = objective("sl3s")
+    program(runs, header=HEADER + "Fable cap: 100%\nModels: supervisor sonnet; judgment fable; fallback opus\n",
+            tail="\n## Fleet board\n" + brd("alpha", "settle", p="none") + "\n")
+    quota(40, fable=30)
+    check("a settle line carries the judgment model", lfleet("next", PROG)[1][0], "settle alpha | model: fable")
+    quota(40, fable=100)
+    check("at the Fable cap the settle line uses the fallback", lfleet("next", PROG)[1][0], "settle alpha | model: opus")
     # relaunch carries the model too
     o = relaunch_setup(header=HEADER + "Models: supervisor sonnet; judgment opus; fallback sonnet\n")
     check("a relaunch line carries the model", pfleet("next", PROG)[1][0],
@@ -2342,14 +2349,22 @@ def test_quota_reading_fails():
     check("a failed reading holds nothing and notices once", (rc, out[0], notices(out)), (0, "start alpha", [note]))
     check("the failure is logged", open(PROG + ".limits.log").read().splitlines()[-1], "2023-11-14T22:13:20Z quota-failed " + why)
     check("the notice is not repeated while it keeps failing", notices(lfleet("next", PROG)[1]), [])
-    check("relaunch and judgment run through a failed reading", lfleet("board", "launch", PROG, "--run", "alpha")[0], 0)
+    g = objective("slqf", scoreboard=SB)
+    j = "\n## Judgment work\n- g1: groom | scope: s | output: /o | feeds: none\n"
+    program([("alpha", g, "none", "none")], header=HEADER + "Quota cap: 88%\n", tail=j + "\n## Fleet board\n" + brd("alpha", "relaunch", p="10 \u2014 cap") + "\n")
+    check("relaunch runs through a failed reading", lfleet("board", "relaunch", PROG, "--run", "alpha", extra={"STU_FLEET_NONCE": NONCE})[0], 0)
+    check("judgment runs through a failed reading", lfleet("board", "judgment", PROG, "--job", "g1")[0], 0)
+    program(runs, header=HEADER + "Quota cap: 88%\n")
     quota(10)
     out = lfleet("next", PROG)[1]
     check("a good reading is quiet and re-arms the notice", notices(out), [])
     write(QUOTA_FILE, "FAIL\n")
     check("a later failure notices again", notices(lfleet("next", PROG)[1]), [note])
+    quota(10)
+    lfleet("next", PROG)  # a good reading re-arms the notice
     write(QUOTA_FILE, "weekly: 3%\n")
-    check("output with no seven_day line is a failed reading", [x for x in notices(lfleet("next", PROG)[1])], [])
+    check("output with no seven_day line is a failed reading", notices(lfleet("next", PROG)[1]), [
+        "notice: quota reading failed (quota command printed no seven_day line); not enforcing the cap until a reading succeeds"])
     quota(20)
     lfleet("next", PROG)  # a good reading re-arms the notice
     rc, out, err = lfleet("next", PROG, cmd="/no/such/command")

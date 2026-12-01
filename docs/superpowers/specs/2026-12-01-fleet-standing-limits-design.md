@@ -4,7 +4,7 @@ Status: approved by the owner 2026-12-01, with the two decisions at the end.
 
 ## Problem
 
-In the Big7 fleet (2026-11-20 to 11-30) the owner restated the same three rules again and again:
+In a long fleet trial (2026-11-20 to 11-30) the owner restated the same three rules again and again:
 
 - **Quota** about 10 times: 88% careful, then go to 100%, then 20%, 35%, 40%, no cap,
   "Opus and Sonnet, Fable only if truly required", "use up the last 5%".
@@ -15,7 +15,7 @@ In the Big7 fleet (2026-11-20 to 11-30) the owner restated the same three rules 
 The coordinator held each rule as prose: a `## Machine limits` paragraph, a chat message or a
 compaction summary. Each compaction or relayed message was a chance to lose it, so the owner kept
 saying it again. The cap was also checked by a hand-written `until` loop around
-`~/.keavi/bin/quota-check`, not by `stu-fleet`.
+a quota-check script, not by `stu-fleet`.
 
 ## Goal
 
@@ -48,8 +48,7 @@ Disk floor: <n>G | none             (free space on the run home's volume; defaul
 ## Reading usage and disk
 
 - **Quota source:** a new Stu config key, `quota_command`, a command that prints lines like
-  `seven_day: 24% resets <time>` and `seven_day_fable: 5% resets <time>`. Keavi sets it to
-  `~/.keavi/bin/quota-check`, which already prints that. Stu ships no credential reading of its
+  `seven_day: 24% resets <time>` and `seven_day_fable: 5% resets <time>`. For example, a project-local script that prints that format. Stu ships no credential reading of its
   own, so the public repo never touches a token.
 - **Disk:** free space on the volume that holds `RUN_HOME`, read with the standard library.
 - Each reading `stu-fleet` takes is appended to `<program>.limits.log` with the time, so the
@@ -64,7 +63,7 @@ these limits the same way.
 |---|---|
 | Quota cap | No new start, relaunch or judgment dispatch. `next` prints `owner fleet — quota <q>% at cap <c>%`. |
 | Fable cap | Seats set to `fable` use `fallback` instead. `next` prints one `notice:` the first time. |
-| Disk floor | No new start or relaunch. `next` prints `owner fleet — disk <n>G below floor <f>G`. |
+| Disk floor | No new start, relaunch or judgment dispatch. `next` prints `owner fleet — disk <n>G below floor <f>G`. |
 | Reading fails | Work carries on as if under the cap. `next` prints one `notice: quota reading failed (<why>); not enforcing the cap until a reading succeeds`, and the failure is logged. |
 
 - Live supervisors are not stopped, the same as the cycle budget today. Their current cycle
