@@ -30,6 +30,10 @@ fleet_max_lanes:
 # whose park-or-decide row is 2-6 holds its unit: parked, never gated or armed, until settle answers
 # it. any-question holds on every entry; none never holds (questions still reach settle):
 owner_hold:
+# Quota command: a command that prints the week's usage as lines like `seven_day: 24% resets <time>`
+# and `seven_day_fable: 5% resets <time>`. A fleet program's `Quota cap:` and `Fable cap:` read it.
+# Leave blank when there is none; a program with a cap then fails `stu-fleet program check`:
+quota_command:
 # Extra issue-search qualifiers /stu:fix-campaign's triage filter appends (e.g. -label:wontfix):
 triage_extra:
 # More ci_* keys, all optional; a blank or absent key means derive (defaults shown):
@@ -91,7 +95,7 @@ keys above are optional. A section
 that answers a question for one repo only is written `## <id> @<name>` (for example
 `## verification-commands @lib`), where <name> is a row; the unsuffixed section belongs to the
 home row. completion-mode, stop-condition-2, deep-pass-model and judgment-model are family-only and cannot take
-an `@<name>` suffix, and the keys owner, project, run_home, merge_lock, fleet_max_lanes, owner_hold and triage_extra stay in the
+an `@<name>` suffix, and the keys owner, project, run_home, merge_lock, fleet_max_lanes, owner_hold, quota_command and triage_extra stay in the
 frontmatter, never on a row.
 -->
 

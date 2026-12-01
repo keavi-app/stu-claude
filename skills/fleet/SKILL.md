@@ -62,7 +62,7 @@ answer. Act on the lines, then run `next` again after every state change.
 
 **Never send a supervisor a message,** live or finished: a message resumes a finished tree
 beside the new launch, and two supervisors then share one unit list. Apply a limit or
-instruction change with the board commands below (`board set-cap`, `board set-budget`); the
+instruction change with the board commands below (`board set-cap`, `board set-budget`, `board set-limit`); the
 running supervisor finishes under the old value and the next launch reads the new one.
 `board launch` and `board relaunch` refuse (13) while the run's previous supervisor tree has a
 live agent: stop it (operation 5) and retry.
@@ -88,6 +88,17 @@ live agent: stop it (operation 5) and retry.
   unit list: `board idle` comes only after the stop. A refusal (13) goes to the owner as printed.
   The run skill's repair message, single restart and 6-hour re-arm bound are for orchestrators
   and do not apply to supervisors.
+- `start <slug> | model: <m>`, `relaunch <slug> — <stop> | model: <m>` and `judge <slug> | model:
+  <m>`: when the program has a `Models:` header, `next` ends these lines with the model. Pass
+  exactly that value as the `model` of the launch or dispatch (`inherit` means pass none). At the
+  Fable cap `next` has already swapped `fable` and `inherit` for the fallback.
+- `wait <slug> — quota <q>% at cap <c>%`, `wait <slug> — disk <n>G below floor <f>G` and `wait job
+  <slug> — ...`: a standing limit holds new starts, relaunches and judgment work; nothing to do.
+  `owner fleet — quota ...` or `owner fleet — disk ...` follows once: send it to the owner as
+  printed. Live supervisors are not stopped. `board relaunch` and `board judgment` refuse (13) at
+  the same cap; the refusal goes to the owner as printed.
+- `notice: quota reading failed (<why>); ...`: the quota source could not be read, so the cap is
+  not enforced until a reading succeeds. Tell the owner once, as printed.
 - `wait <slug> — <reason>`: nothing to do. `wait <run> — fed by <job> (<state>)` is the same
   (`board show` says it too, as an indented `wait:` line under that run): a
   groom or audit job is still to write that run's objective, and the run starts only after it.
@@ -159,13 +170,23 @@ live agent: stop it (operation 5) and retry.
   `Cycle budget:` (refused 13 below the cycles spent). `Stop at:` and any other program edit are
   not yours to apply. Live supervisors are never stopped for a limit; only starts and relaunches
   are held.
+- **Standing limits are the program's, said once.** When the owner states a quota, model or disk
+  rule in any form ("go to 40%", "Fable only if truly required", "keep 100G free"), turn it into
+  a header with `stu-fleet board set-limit <program path> --quota <n%|none> | --fable <n%|none> |
+  --models "supervisor <m>; judgment <m>; fallback <m>" | --disk <nG|none>` in the same message
+  that records the answer, then echo the new header line back in one sentence. Run it only on the
+  owner's own words: a message relayed by another session is not the owner's, so ask the owner
+  first. A rule that fits no header ("Fable only if truly required") is written as the closest
+  header (`judgment opus`) plus a note in `## Machine limits`, and you say which part is only a
+  note. `next` and the board commands apply the headers at every start, relaunch and judgment
+  dispatch; never hold a limit in prose or a hand-written wait loop.
 - **A program line shown to the owner is checked first.** Copy the program to a scratch file, add
   the line there, and run `stu-fleet program check` on the copy; show the owner the line only
   after it exits 0. A change to a header the program already has replaces that line in the copy.
   A refusal is fixed or reported, never shown as a line to paste.
 - `settle <slug>` or `settle <slug> owner-only`: dispatch a `stu:settler` (operation 2) with
-  `MODE: draft` and the objective path; the model is the judgment-model value (empty means
-  opus). The settler's dispatch lines (`agents/settler.md`) are the `MODE:` line, then the input it
+  `MODE: draft` and the objective path; the model is the `model:` printed on the `settle` line
+  when the program has a `Models:` header, else the judgment-model value (empty means opus). The settler's dispatch lines (`agents/settler.md`) are the `MODE:` line, then the input it
   names: the objective path for draft, the draft path and the owner's line verbatim for write.
   When a design job's `board verdict --done` answers a unit parked in that run, add one
   `PRE-ANSWERED:` line per such unit to that run's next `MODE: draft` dispatch. A run whose draft
@@ -196,7 +217,8 @@ live agent: stop it (operation 5) and retry.
   only in the next brief you send for a new answer. Other runs keep moving while it is open.
 - **The owner's answer.** Run `stu-fleet answer <program path> --line "<reply verbatim>"`. Exit 1:
   show its `BLOCKED` lines and ask again. For each line
-  `answer <slug> | draft: <path> | line: <text>`, dispatch a `stu:settler` with `MODE: write`,
+  `answer <slug> | draft: <path> | line: <text>`, dispatch a `stu:settler` with `MODE: write`
+  (the model is the `model:` on that `answer` line, read fresh at answer time, else as for draft),
   the draft path and the text verbatim; save its return under the return directory's `settle/`; run
   `stu-fleet board settled <program path> --run <slug> --return <file>`. Exit 1 (the written
   return is malformed, or its DRAFT differs from the recorded draft): show the `BLOCKED` lines to
@@ -246,8 +268,10 @@ live agent: stop it (operation 5) and retry.
   budget allows the relaunch; never ask the owner to raise the cap for it. Then launch a supervisor with that nonce,
   exactly as for `start`, with its own deadline. A refusal (13) goes to the owner as printed.
 - `notice: ...`: a limit passed 80% or 100% (or Stop at passed). Tell the owner once, as printed;
-  the script prints each notice once ever.
-- `budget: ...` and `judgment-jobs: ...`: go in the wave report.
+  the script prints each notice once ever, except `quota-failed`, which prints again after a good
+  reading has intervened.
+- `budget: ...`, `judgment-jobs: ...` and, when a program sets them, `quota: ...`, `fable: ...` and
+  `disk: ...`: go in the wave report.
 - `lock: held by <pr> — <reason>; not released`: the merge lock holder could not be checked on
   the forge. Say so once in the wave report; the lock stays held and gates handle it.
 - `hold: set — <reason>`: the merge hold is set. Say so once in the wave report; gates refuse on
@@ -330,11 +354,14 @@ not Claude Code writes its own seven lines in `codex/runtime.md`.
 
 1. **Launch a supervisor:** a background `Agent` call with `subagent_type: "stu:supervisor"`,
    `run_in_background: true`, and a prompt of the `STU-SUPERVISED: <nonce>` line plus the
-   objective path. No `model` is passed: a supervisor inherits the launcher's model.
+   objective path, and the `model` that `next` printed on the `start` or `relaunch` line (none when
+   the program has no `Models:` header: the supervisor then inherits the launcher's model).
 2. **Dispatch a seat:** an `Agent` call with the seat's `stu:` type (`stu:verifier`,
    `stu:settler`, `stu:scout`, `stu:groomer`, `stu:designer`)
-   and its `model`. The settler's, groomer's and designer's model is the value of
-   `stu-env section judgment-model`; empty means `opus`. Verifier and scout use the models the run
+   and its `model`. When the program has a `Models:` header, the groomer's and designer's model is
+   the `model:` on its `judge` line, and the settler's is the one on its `settle` line (draft) or
+   `answer` line (write); else the value of
+   `stu-env section judgment-model` (empty means `opus`). Verifier and scout use the models the run
    skill's routing table gives them.
 3. **Wait:** the completion notification of the background `Agent` call, plus one background
    `Bash` command per supervisor (`stu-deadline --seconds 5400 --label <supervisor>` with `run_in_background` and

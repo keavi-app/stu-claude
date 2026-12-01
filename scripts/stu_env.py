@@ -21,7 +21,9 @@ section holds one `### name` block of `key: value` lines per repo; the first is 
 `ci_<name>` frontmatter key is exported as `CI_<NAME>`; `triage_extra` as `TRIAGE_EXTRA`;
 `merge_lock` (on|off, default off; family-only) as `MERGE_LOCK`; `fleet_max_lanes` (positive
 integer, default 4, no ceiling; family-only) as `FLEET_MAX_LANES`; `owner_hold` (owner-only|
-any-question|none, default owner-only; family-only) as `OWNER_HOLD`.
+any-question|none, default owner-only; family-only) as `OWNER_HOLD`; `quota_command` (a
+command that prints the week's usage as `seven_day: N% resets ...`, default empty; family-only)
+as `QUOTA_COMMAND`.
 HTML comments in a section (the template's /stu:init questions) are not part of its body.
 A flat config (no table) is a family of one; every row key may sit in its frontmatter.
 """
@@ -48,7 +50,7 @@ MODES = ("work", "pr-only", "park")
 CI_KINDS = ("aggregator", "list", "none")
 FAMILY_ONLY_KEYS = ("run_home", "project", "owner", "triage_extra", "completion_mode",
                     "stop_condition_2", "deep_pass_model", "judgment_model", "merge_lock",
-                    "fleet_max_lanes", "owner_hold")
+                    "fleet_max_lanes", "owner_hold", "quota_command")
 FAMILY_ONLY_SECTIONS = ("completion-mode", "stop-condition-2", "deep-pass-model",
                        "judgment-model")
 OWNER_HOLDS = ("owner-only", "any-question", "none")
@@ -802,6 +804,7 @@ def _resolve(cwd, require_config, repo, forge_lookup, full):
     out["MERGE_LOCK"] = merge_lock
     out["FLEET_MAX_LANES"] = fleet_max_lanes
     out["OWNER_HOLD"] = owner_hold
+    out["QUOTA_COMMAND"] = (fm.get("quota_command") or "").strip()
     ci = {}
     if home:
         ci.update((k, v) for k, v in fm.items() if k.startswith("ci_") and len(k) > 3)

@@ -84,6 +84,10 @@ Judgment jobs: <n> | none     (optional)
 Stop at: <time> | none        (optional)
 Settle mode: draft | auto-narrow
 Merge lock: on | off          (optional; default on, see "Merge hold and lock")
+Quota cap: <n>% | none        (optional; week's usage, read by the config's quota_command)
+Fable cap: <n>% | none        (optional; the Fable pool's week)
+Models: supervisor <m>; judgment <m>; fallback <m>   (optional; m: opus | sonnet | fable | inherit)
+Disk floor: <n>G | none       (optional; free space on the run home's volume)
 
 ## Runs
 - <slug>: <objective path> | after: <slug or none> | resources: <names> [| lanes: <n>]
@@ -218,6 +222,12 @@ Every limit is optional, and they are separate:
   by the number of stops. Default `none`.
 - **`Stop at: <time> | none`.** No new dispatch after this time; cycles in flight finish. For the
   spare-quota case, set this and `Cycle budget: none`, and raise the lane cap.
+- **Standing limits: `Quota cap`, `Fable cap`, `Models`, `Disk floor`.** At the quota cap or below
+  the disk floor `next` holds new starts, relaunches and judgment work (live supervisors finish;
+  usage can overshoot by about one cycle per live run). At the Fable cap seats set to `fable` or `inherit` use
+  `fallback`. `next` prints the model on every launch and judge line. A failed quota reading
+  carries on, with one notice. Each reading is appended to `<program>.limits.log`. The owner says a
+  rule once; the coordinator writes it with `board set-limit`.
 - **Paid API spend** stays where it is, as a dollar line in the objective that incurs it.
 
 At 80% of any limit the coordinator says so once. At 100% it dispatches nothing new, lets cycles

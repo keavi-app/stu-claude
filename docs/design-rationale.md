@@ -796,3 +796,16 @@ reproduced each of these; they are accepted for now because `main` already relea
 unrecorded; a direct push is not covered; and a revoke run with no hold set can still race an arm,
 since only the hold or the lost lock refuses it. A revoke's own sweep is unlocked: it is safe under
 a hold because no new arm can start.
+
+## Fleet standing limits live in the program (2026-12-01)
+
+In one ten-day fleet the owner restated the same three rules again and again: the quota cap about
+ten times, the model policy five or six, the disk floor five. The coordinator held each as prose
+(a paragraph, a chat message, a compaction summary), and each compaction or relayed message was a
+chance to lose it. The cap was checked by a hand-written wait loop, not by `stu-fleet`. The rules
+are now headers of the program file, applied by `next` and the board commands at every start,
+relaunch and judgment dispatch. At a cap only new work is held, never a live supervisor (the
+cycle budget's rule; overshoot of about one cycle per live run is accepted). A failed quota reading
+carries on with one notice: a network blip must never pause the fleet, at the cost that a long outage
+of the quota source leaves the cap unenforced, which the notice says. Stu ships no credential
+reading: the quota source is the config's `quota_command`.
