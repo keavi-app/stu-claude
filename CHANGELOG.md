@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.27
+
+- Fleet quiet report. The fleet coordinator now tells the owner only what the new `stu-fleet report`
+  prints: units that landed, ready, or finished another way, runs done, limits (each once), and a
+  numbered `Open for you` list whose `Q<n>` numbers are permanent. With nothing new it says nothing.
+  The wave report and five-line status are gone. `report --sent <id>` confirms a message after it is
+  sent, so a crash repeats a message rather than losing one; `stu-fleet ask add|close` records an
+  ask the board does not list. `stu-fleet next` no longer prints `notice:` lines: limit notices come
+  from `report`. State is `<program>.report.json`; a run it does not know is taken as a silent
+  baseline. `answer` refuses `accept`, `reverse` or `talk about` with a `Q<n>`.
+
 ## 0.2.26
 
 - Fleet standing limits. A fleet program takes four optional headers: `Quota cap:` and `Fable cap:`

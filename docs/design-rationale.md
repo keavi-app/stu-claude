@@ -682,7 +682,7 @@ cannot finish.
 
 In the third fleet trial the coordinator's handoff rule said "at 120k" and named no measurement,
 so it handed off by feel and ran well past the line. It now runs `RUN_CTX_SOFT=120000 stu-ctx`
-after every `board record`, `board idle` and wave report; the soft and hard tokens are the ones
+after every `board record`, `board idle` and confirmed report; the soft and hard tokens are the ones
 `stu-ctx` prints, and a failed read counts as the hard ceiling, as it does everywhere else.
 
 The same coordinator retyped supervisor return blocks into a heredoc to save them. Retyping
@@ -809,3 +809,14 @@ cycle budget's rule; overshoot of about one cycle per live run is accepted). A f
 carries on with one notice: a network blip must never pause the fleet, at the cost that a long outage
 of the quota source leaves the cap unenforced, which the notice says. Stu ships no credential
 reading: the quota source is the config's `quota_command`.
+
+## The fleet tells the owner only what a script decides (2026-12-01)
+
+The coordinator spoke in its own machinery's words, a status block every wave and a notice the
+moment a limit passed, whether or not anything had changed for the owner. Now `stu-fleet report`
+decides what is said (landings from the scoreboard, limits once, a numbered list of open asks) and
+a coordinator with nothing from `report` says nothing. Two choices carry the design. "Sent" means
+the coordinator emitted the text, confirmed by `report --sent <id>`: a crash repeats a message
+(headed `May repeat an earlier message.`) instead of losing an item. Ask numbers are permanent, so
+`Q3` means the same ask for as long as it is open and never means another one afterward. The wave
+report, which also carried spend and actuals, is gone; those run when the owner asks.

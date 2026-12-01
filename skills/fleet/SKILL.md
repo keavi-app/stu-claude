@@ -38,12 +38,10 @@ The seven operations:
    while the config says `off` would be silently ignored. When they disagree, stop and name the
    fix: set `merge_lock: on` (or `off`, to match the program) in the Stu config, or change the
    program's line. Do not edit either yourself.
-3. Run `stu-fleet board show <program path>` and `stu-fleet spend <program path>` and report
-   both to the owner in a few lines, plus `stu-fleet actuals <program path>` condensed to a few
-   lines (agents, output tokens, and the off-route share, if `actuals` prints one; `actuals: none
-   recorded` is just said). This is the wave report; repeat it at the start of each wave. The
-   `budget:` and `judgment-jobs:` lines go in it. `spend` and `actuals` only report; the limits
-   are enforced by `next` and the `board` commands (see "Limits" below).
+3. Run `stu-fleet report <program path>` and tell the owner what it prints (see "Telling the
+   owner" below), then confirm it with `report --sent`. There is no startup status message:
+   `board show`, `spend` and `actuals` are run only when the owner asks for them. They only
+   report; the limits are enforced by `next` and the `board` commands (see "Limits" below).
 
 **Where you save returns.** Every return you save (a judgment return, a supervisor return, a
 settler return) goes under the **return directory**
@@ -57,8 +55,9 @@ subdirectory. (The settler's own draft file is written by the settler, not by yo
 Run `stu-fleet next <program path>` and read its **stdout**. It exits 12 with its full output
 when the forge cannot answer for the merge lock's holder; that is not a failure here. Any other
 nonzero exit from `stu-fleet` (1, 2, 3 or 13, from `program`, `board` or `next`) stops the loop:
-show its `REFUSED` or `BLOCKED` lines to the owner as they are and do nothing else until they
-answer. Act on the lines, then run `next` again after every state change.
+put its `REFUSED` or `BLOCKED` lines into an ask (`ask add` first, below), run `report`, and do
+nothing else until the owner answers. Only when `ask` or `report` themselves fail, show those
+lines to the owner raw and nothing else. Act on the lines, then run `next` again after every state change.
 
 **Never send a supervisor a message,** live or finished: a message resumes a finished tree
 beside the new launch, and two supervisors then share one unit list. Apply a limit or
@@ -94,11 +93,11 @@ live agent: stop it (operation 5) and retry.
   Fable cap `next` has already swapped `fable` and `inherit` for the fallback.
 - `wait <slug> — quota <q>% at cap <c>%`, `wait <slug> — disk <n>G below floor <f>G` and `wait job
   <slug> — ...`: a standing limit holds new starts, relaunches and judgment work; nothing to do.
-  `owner fleet — quota ...` or `owner fleet — disk ...` follows once: send it to the owner as
-  printed. Live supervisors are not stopped. `board relaunch` and `board judgment` refuse (13) at
+  `owner fleet — quota ...` or `owner fleet — disk ...` follows: nothing to send, since `report`
+  says it once as a Limits item. Live supervisors are not stopped. `board relaunch` and `board judgment` refuse (13) at
   the same cap; the refusal goes to the owner as printed.
-- `notice: quota reading failed (<why>); ...`: the quota source could not be read, so the cap is
-  not enforced until a reading succeeds. Tell the owner once, as printed.
+- A failed quota reading is not a hold: the cap is not enforced until a reading succeeds.
+  Nothing to do; `report` says so once, as a Limits item.
 - `wait <slug> — <reason>`: nothing to do. `wait <run> — fed by <job> (<state>)` is the same
   (`board show` says it too, as an indented `wait:` line under that run): a
   groom or audit job is still to write that run's objective, and the run starts only after it.
@@ -143,12 +142,14 @@ live agent: stop it (operation 5) and retry.
   an existing directory is refused at `judged` (the job stays live). A job stuck in `verdict` can
   be sent back with `board requeue --job` (its output is kept). Several `judge` lines in one message are dispatched together.
 - `owner job <slug> — <reason>`: a judgment job that waits on the owner (a split to add as
-  Judgment work lines, a BLOCKED seat, a spent limit, the usage-limit pause). Send it to the owner
-  in the wave brief as printed. After they fix the scope, run
+  Judgment work lines, a BLOCKED seat, a spent limit, the usage-limit pause). `report` lists it
+  as an ask. After they fix the scope, run
   `stu-fleet board requeue <program path> --job <slug>`.
-- `verdict job <slug> — <output>`: a designer round waits on the owner. Put its DECISION and
-  options (from the saved return) in the wave brief, artifacts by path, in the same message as
-  any settle brief. Their answer goes through
+- `verdict job <slug> — <output>`: a designer round waits on the owner. `report` already lists it
+  as `Design choice: <slug>`; never add a second ask. Attach its DECISION and options (from the
+  saved return, artifacts by path) to that ask with
+  `stu-fleet ask add <program path> --key verdict:<slug> --file <text file>` (no `--title`). Their
+  answer goes through
   `stu-fleet board verdict <program path> --job <slug> --line "<answer verbatim>"`, with `--done`
   when they approve; without it the job queues for the next round.
 - `live job <slug>` and `done job <slug>`: nothing to do.
@@ -192,8 +193,10 @@ live agent: stop it (operation 5) and retry.
   `PRE-ANSWERED:` line per such unit to that run's next `MODE: draft` dispatch. A run whose draft
   is already recorded is not redrafted for it. The coordinator never sends `accept` for the
   verdict: `accept` writes the settler's drafted recommendation, which may differ from the verdict.
-  In the `Open for you` ask, show the verdict's own words (quoted from `VERDICT.md`, unchanged)
-  next to the drafted recommendation, and let the owner answer `accept <n>` or
+  Put the verdict's own words (quoted from `VERDICT.md`, unchanged)
+  next to the drafted recommendation with
+  `stu-fleet ask add <program path> --key brief:<slug> --file <text file>`, which attaches them to
+  that run's `Rulings for <slug>` ask (no second ask), and let the owner answer `accept <n>` or
   `reverse <n> <their words>`:
 
   <!-- dispatch-lines: settler -->
@@ -205,14 +208,15 @@ live agent: stop it (operation 5) and retry.
   Several in one message when several runs are in `settle`. A settler dispatch is never
   counted as a judgment job. Save its return under the return directory's `settle/`, then run
   `stu-fleet board draft <program path> --run <slug> --return <file>`. A `BLOCKED` settler
-  return, a refusal, or a `board draft` refusal goes to the owner with the line
+  return, a refusal, or a `board draft` refusal is an ask (`ask add` first) carrying the line
   `/stu:settle <objective path>`, and the run is left alone. `owner-only` changes nothing in
   draft mode (every item is drafted for the owner already); it matters only to the later
   auto-narrow mode.
-- `brief <slug>`: send the output of `stu-fleet brief <program path>` to the owner exactly as
-  printed (operation 6) once every settler you dispatched has returned and been recorded or handed
-  to the owner. A `settle` line you already handed to the owner does not hold the brief back and is
-  not re-dispatched. Send each open brief once: `next` keeps printing `brief <slug>` until the
+- `brief <slug>`: once every settler you dispatched has returned and been recorded or handed
+  to the owner, run `stu-fleet report <program path>`: it carries each drafted brief as one ask,
+  exactly as `stu-fleet brief <program path>` prints it (`report --hold-briefs` keeps a brief back
+  while a settler is still out). Send it as in "Telling the owner" (operation 6). A `settle` line you already handed to the owner does not hold the brief back and is
+  not re-dispatched. The report shows each brief once: `next` keeps printing `brief <slug>` until the
   answer is applied, and that is not a cue to resend. A `pending` or `unanswered` run is re-shown
   only in the next brief you send for a new answer. Other runs keep moving while it is open.
 - **The owner's answer.** Run `stu-fleet answer <program path> --line "<reply verbatim>"`. Exit 1:
@@ -229,12 +233,27 @@ live agent: stop it (operation 5) and retry.
   done and is not relaunched) or
   `pending <slug>: <ids>` (the run stays in the brief). An `unanswered <slug>` line from
   `answer` also stays in the brief.
-- **Open for you.** Every message that leaves anything for the owner (a status message, a
-  `brief`, an answer's result) ends with one numbered `Open for you` list of every open ask. With
-  more than one open, the message asks exactly the first, with your recommendation, and the list
-  shows the rest by title only. Asks never scatter across messages. A brief printed by `stu-fleet
-  brief` is sent as printed and counts as one ask in the list (its items are answered in one
-  reply).
+- **Telling the owner.** You say nothing to the owner that `stu-fleet report <program path>` did
+  not print. Run it after you act on each `next` pass, after a supervisor return is recorded,
+  and after an owner answer is applied. `report: nothing` means say nothing. Otherwise send its
+  text as printed (not its `batch:` and `push:` lines; a `push: yes` line also means a one-way
+  notify, operation 7), then run `stu-fleet report <program path> --sent <id>` with the id on its
+  `batch:` line. An id the script does not recognise is refused (13): run `report` again. Never
+  retell a landing or a limit yourself, and never send a brief, a refusal or a question outside
+  the report. The text lists what landed, what limits were hit, and `Open for you`: one numbered
+  list of every open ask, numbers permanent (`Q3` stays `Q3`), the first ask in full and the rest
+  by title. `brief <slug>` and `stu-fleet brief` still print a run's rulings; the report carries
+  that brief as one ask, and its items (`1`, `2`) are that run's own numbers.
+- **`ask add` first.** When something needs the owner and the board does not already list it (a
+  refusal or exit 1 or 13 from a `stu-fleet` command, a `BLOCKED` settler or `board draft` or
+  `board settled` return, a reply you cannot map to one question, a question you must put), run
+  `stu-fleet ask add <program path> --key <key> --title "<one line>" --file <text file>` before
+  any other step, with the text in a file under the return directory. When the board already
+  lists it (a drafted brief, a design verdict), attach the text instead:
+  `--key brief:<slug>` or `--key verdict:<slug>`, no `--title`; the ask keeps its number. Run `stu-fleet ask close
+  <program path> --id Q<n>` when that ask is answered. A reply that says `accept`, `reverse` or
+  `talk about` with `Q<n>` is BLOCKED by `answer`: ask which run's item they mean. End each
+  reply to the owner with `stu-fleet report <program path> --open`'s list.
 - `talk about <n>`: discuss that item with the owner in this session, one question per message,
   as the settle skill's step 4 does (the worked example, the options, your recommendation first).
   The original answer line (the one containing `talk about <n>`) first goes through `answer` and a
@@ -267,15 +286,14 @@ live agent: stop it (operation 5) and retry.
   live and prints the nonce as its last line. A condition-10 stop needs nothing from the owner while the
   budget allows the relaunch; never ask the owner to raise the cap for it. Then launch a supervisor with that nonce,
   exactly as for `start`, with its own deadline. A refusal (13) goes to the owner as printed.
-- `notice: ...`: a limit passed 80% or 100% (or Stop at passed). Tell the owner once, as printed;
-  the script prints each notice once ever, except `quota-failed`, which prints again after a good
-  reading has intervened.
+- `next` prints no `notice:` lines. A limit passed 80% or 100%, Stop at passed, the Fable cap,
+  a failed quota reading, a quota or disk hold and the merge hold reach the owner through
+  `report`, once each (a hold again after it clears and returns).
 - `budget: ...`, `judgment-jobs: ...` and, when a program sets them, `quota: ...`, `fable: ...` and
-  `disk: ...`: go in the wave report.
+  `disk: ...`: for you; the owner sees them only when they ask for `spend` or `board show`.
 - `lock: held by <pr> — <reason>; not released`: the merge lock holder could not be checked on
-  the forge. Say so once in the wave report; the lock stays held and gates handle it.
-- `hold: set — <reason>`: the merge hold is set. Say so once in the wave report; gates refuse on
-  their own.
+  the forge. The lock stays held and gates handle it; nothing to say.
+- `hold: set — <reason>`: the merge hold is set. Gates refuse on their own; `report` says it once.
 - `lanes: <live>/<cap>`: the lane use. The cap counts lanes, not supervisors.
 
 **A notification that carries no supervisor return block is interim:** no action and no reply
@@ -285,13 +303,11 @@ text at all. A supervisor return is the block that ends with `STU-RUN:` through 
 `mkdir -p <return directory> && cp <run-dir>/supervisor-return.txt <return directory>/supervisor-return.txt`,
 then, only if that succeeded, run
 `stu-fleet board record <program path> --run <slug> --return <return directory>/supervisor-return.txt`.
-Never retype a return or settler block (no heredoc, no echo of one): copy the file. A status
-message after an event is at most five lines of what changed (the cap covers the changes only), then
-the
-`Open for you` list, one line per ask, which is in addition to those five lines. A refusal (exit 1 or 13)
-goes to the owner as it is; do not edit the board to get past it. Then run `next`, which now
-shows the board state `record` set. If `record` or `idle` prints `actuals: unavailable — <reason>`,
-report it once in the wave report; it is never a stop and the record still succeeded.
+Never retype a return or settler block (no heredoc, no echo of one): copy the file. A refusal
+(exit 1 or 13) is an ask: put it in with `ask add` first (below), and do not edit the board to
+get past it. Then run `next`, which now shows the board state `record` set, act on it, and run
+`report`. If `record` or `idle` prints `actuals: unavailable — <reason>`, it is never a stop and
+the record still succeeded; say nothing.
 
 `requeue` (`stu-fleet board requeue`) is for a settle the owner did by hand with `/stu:settle`,
 and only after they say it is done, never before and never on your own judgment. A settle done
@@ -299,8 +315,8 @@ through `answer` and `board settled` requeues itself.
 
 ## 3. What you read, and what you do not
 
-You read board lines, supervisor return blocks, settler returns, and `next`, `spend`, `actuals`,
-`brief` and `answer` output, and a design job's `VERDICT.md` when you quote it to the owner. Not
+You read board lines, supervisor return blocks, settler returns, and `next`, `report`, `ask`,
+`spend`, `actuals`, `brief` and `answer` output, and a design job's `VERDICT.md` when you quote it to the owner. Not
 diffs, logs, handoffs, reports or the settler's draft files. A fact you need that is not on those
 goes to a `stu:verifier` (operation 2), which returns HOLDS, STALE, WRONG or VACUOUS with evidence. You never run a cycle, groom a
 brief, review a diff, merge, or write an objective, scoreboard or the main checkout. The board is
@@ -309,7 +325,7 @@ written only by `stu-fleet`.
 ## 4. Context and handoff
 
 Measure your own context; do not estimate it. After every `board record`, every `board idle`
-and every wave report, run `RUN_CTX_SOFT=120000 stu-ctx` and read the band in brackets on its first line
+and every report you confirm with `--sent`, run `RUN_CTX_SOFT=120000 stu-ctx` and read the band in brackets on its first line
 (`context: <n> tokens  [<band>]`):
 
 - `OK`: carry on.
@@ -371,8 +387,8 @@ not Claude Code writes its own seven lines in `codex/runtime.md`.
    operation 4 and apply the supervisor rule in "The loop": re-arm with no bound while the tree is
    alive, stop it (operation 5) and run `board idle`, as in "The loop". The run skill's repair, restart and 6-hour bound do not
    apply to supervisors.
-   A fire line reporting `late` over 600 s means the machine likely slept: say so once, in the
-   next status line ("deadline fired <n> min late; the machine likely slept"). Never a stop.
+   A fire line reporting `late` over 600 s means the machine likely slept. Never a stop, and
+   nothing to say.
 4. **List descendants:** `stu-tree --root <supervisor agent id>` (exit 0 means something in the
    tree is live). `ListAgents` is not available inside a subagent and is not used.
 5. **Stop a supervisor:** `TaskStop` with its agent id. Never use `SendMessage` on a supervisor.

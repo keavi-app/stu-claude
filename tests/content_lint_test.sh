@@ -210,6 +210,16 @@ none "the fleet skill never retypes a return through a heredoc or echo" \
   '<<-?[ ]*.?EOF|cat >|echo .*STU-RUN' skills/fleet/SKILL.md
 check_set "the fleet skill ends owner messages with one Open for you list" \
   "$(need skills/fleet/SKILL.md 'Open for you')"
+check_set "the fleet skill tells the owner only what report prints, confirms it with --sent, and ends replies with the open list" \
+  "$(need skills/fleet/SKILL.md 'stu-fleet report <program path>' '--sent' 'Open for you' 'report <program path> --open')"
+check_set "the fleet skill puts ask add first on a refusal, a BLOCKED return or an unclear reply" \
+  "$(need skills/fleet/SKILL.md '**`ask add` first.**' 'a refusal' 'a `BLOCKED` settler' 'a reply you cannot map' 'before' 'any other step')"
+check_set "the fleet skill attaches a verdict or a draft's words to the board's own ask, not a second one" \
+  "$(need skills/fleet/SKILL.md '--key verdict:<slug>' '--key brief:<slug>' 'never add a second ask')"
+check_set "the fleet skill puts a refusal into an ask, and shows it raw only when ask or report fail" \
+  "$(need skills/fleet/SKILL.md 'put its `REFUSED` or `BLOCKED` lines into an ask' 'themselves fail')"
+none "the fleet skill has no wave report, five-line status or notice: handling" \
+  'wave report|wave brief|five lines|`notice: ' skills/fleet/SKILL.md
 none "the fleet skill never tells the coordinator to paraphrase the owner's words" \
   'paraphrase (that|the owner|their)' skills/fleet/SKILL.md
 check_set "the fleet skill keeps owner words verbatim and one-to-one" \

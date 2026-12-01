@@ -68,7 +68,10 @@
                                         apply a WRITTEN settler return to the scoreboard and board
   stu-fleet brief PROGRAM               read-only: every drafted brief, written items hidden, one Answer line
   stu-fleet answer PROGRAM --line TEXT  read-only: route the owner's reply to the runs with drafts
-  stu-fleet next PROGRAM                one decision line per run, notices, hold, lanes, limits
+  stu-fleet report PROGRAM [--open|--hold-briefs|--sent ID]
+                                        what to tell the owner: new landings, limits, open asks
+  stu-fleet ask add|close PROGRAM ...   add a coordinator ask (--key --title --file), or close one (--id Q<n>)
+  stu-fleet next PROGRAM                one decision line per run, hold, lanes, limits
 
 State: <RUN_HOME>/merge-hold.json (override: STU_FLEET_FILE), RUN_HOME from stu-env. Every
 read-modify-write runs under an exclusive flock on a sibling `.lock` file and replaces the
@@ -211,7 +214,24 @@ segments (a segment with no slug belongs to the only run with a draft); it print
 drafted run left out, or exit 1 with `BLOCKED: <detail>` lines then `BLOCKED` for an unknown or
 draft-less slug, a slug twice, or an accept, reverse or talk about number outside 1..RULINGS or
 already written. It does not interpret the answer further. With a `Models:` header it takes a
-fresh reading and each `answer` line ends `| model: <judgment model>`.
+fresh reading and each `answer` line ends `| model: <judgment model>`. An answer that says `accept`,
+`reverse` or `talk about` followed by `Q<n>` is BLOCKED: `Q<n>` is a report ask, not a run's item.
+
+The quiet report (docs/fleet-design.md): the coordinator tells the owner only what `report` prints, and
+`next` prints no `notice:` lines. `report` lists what is new since the last confirmed batch: `Landed:`
+(a scoreboard `Merged:` unit), `Ready, not merged:`, `Finished another way:`, `Done:`, one `Limits:` line
+(budget and judgment notices, Stop at, the Fable cap, a failed quota reading, a quota or disk hold, the
+merge hold; each once, a hold again after it clears and returns), and `Open for you:` with every open ask
+numbered `Q<n>` (numbers permanent, never reused; the first ask in full, the rest by title). Asks are
+derived from `next` (drafted briefs, verdict jobs, `owner` and `owner job` lines; runs or jobs stopped by
+one limit are one ask) plus those added by `ask add` (`--key`, `--title`, one line, `--file` the text;
+the same key updates it; `ask close --id Q<n>` closes an added one). `report` ends with `batch: <id>`
+and `push: yes` when the owner should also be notified (a new ask, a 100% limit, a hold). The coordinator
+sends the text, then `report --sent <id>` marks exactly that batch confirmed and writes its notices to
+the fleet line; an unconfirmed batch prints again headed `May repeat an earlier message.`; a wrong id is
+refused 13. `--open` prints only `Open for you`, `--hold-briefs` leaves drafted briefs out (their numbers
+are kept). State is `<program>.report.json`, written atomically under the program lock; unreadable is
+exit 3. A run the state does not know takes its scoreboard as a silent baseline (also at `board launch`).
 
 Limits, evaluated by one function for `next`, `spend`, `board relaunch` and `board judgment`:
 the cycle budget (used = sum of board `cycles`; limit = `Cycle budget:`, default the sum of the
@@ -229,8 +249,7 @@ home's volume) and append it to `<program>.limits.log`. At the quota cap or belo
 that would start or relaunch prints `wait <slug> — quota <q>% at cap <c>%` (`disk <n>G below floor
 <f>G`), a queued job `wait job <slug> — ...`, and one `owner fleet — ...` line follows; relaunch and
 judgment are refused 13. A live run is never stopped. At the Fable cap a seat whose model is `fable`
-or `inherit` uses the `fallback` model (opus or sonnet; a Fable cap needs a `Models:` line). A failed quota reading is not a hold: one `notice: quota reading failed
-(<why>); not enforcing the cap until a reading succeeds`. With a `Models:` header, `start`,
+or `inherit` uses the `fallback` model (opus or sonnet; a Fable cap needs a `Models:` line). A failed quota reading is not a hold: `report` says once that the reading failed and the cap is not enforced. With a `Models:` header, `start`,
 `relaunch`, `judge` and `settle` lines end `| model: <m>`; the coordinator passes exactly that value.
 
 `next` prints, in Runs order, `start|wait|settle|owner|relaunch|live|done <slug>` lines (`—`
@@ -238,10 +257,9 @@ separates the reason). A queued run that would start, and a `relaunch` run, beco
 `owner <slug> — cycle budget spent <used>/<limit>` or `owner <slug> — stop at <time> passed`
 (cycle budget first); otherwise a `relaunch` run prints `relaunch <slug> — <stop>`, after the
 same `after:`, resource and lane checks as `start` (`wait` with the same reasons when they block).
-A live run is never stopped by a limit. After the run lines: one `notice: cycle-budget|
-judgment-jobs 80|100% (<used>/<limit>)` per limit at or over that mark and `notice: stop-at
-passed (<time>)`, each printed once per program ever (recorded in the fleet line's `notices`
-under the program lock, before printing); then `hold: set — <reason>` or `hold: clear`, then
+A live run is never stopped by a limit. After the run lines (the limit notices, once per program
+ever, are written to the fleet line's `notices` by `report --sent` and are told to the owner by
+`report`, not by `next`): `hold: set — <reason>` or `hold: clear`, then
 `lanes: <live>/<cap>`, `budget: <used>/<limit|none>` and `judgment-jobs: <used>/<limit|none>`.
 `spend` prints `run <slug>: cycles <n>, launches <n>, dry <n>, agents <n>, out <n>` per run,
 `fleet: cycles <n>, agents <n>, out <n>`,
@@ -299,6 +317,7 @@ begins `REFUSED ` followed by the reason text a gate returns (`fleet-hold: ...`,
 `fleet-lock: ...` or `fleet-board: ...`).
 """
 import fcntl
+import hashlib
 import json
 import os
 import re
@@ -1631,29 +1650,29 @@ def decision_line(slug, word, text):
 
 
 def new_notices(lim, seen):
-    """-> [(id, text)] of the notices not yet in `seen`, in print order."""
+    """-> [(id, text)] of the limit notices not yet in `seen`, in print order. The text is a Limits
+    item of `report` (a sentence without its final full stop)."""
     out = []
-    for key, name, pre in (("cycle", "cycle-budget", "cycle"), ("judgment", "judgment-jobs", "judgment")):
+    for key, name, pre in (("cycle", "cycle budget", "cycle"), ("judgment", "judgment jobs", "judgment")):
         used, limit, _ = lim[key]
         if limit is None:
             continue
         for pct in (80, 100):
             nid = "%s-%d" % (pre, pct)
             if used * 100 >= pct * limit and nid not in seen:
-                out.append((nid, "notice: %s %d%% (%d/%d)" % (name, pct, used, limit)))
+                out.append((nid, "%d%% of the %s is used (%d/%d)" % (pct, name, used, limit)))
     if lim["stop"][1] and "stop-at" not in seen:
-        out.append(("stop-at", "notice: stop-at passed (%s)" % lim["stop"][0]))
+        out.append(("stop-at", "Stop at %s has passed" % lim["stop"][0]))
     q, qcap, _ = lim["quota"]
     if q is not None and qcap is not None and q * 100 >= 80 * qcap and "quota-80" not in seen:
-        out.append(("quota-80", "notice: quota 80%% of cap (%s%% of %s%%)" % (fmt_num(q), qcap)))
+        out.append(("quota-80", "quota is at 80%% of its cap (%s%% of %s%%)" % (fmt_num(q), qcap)))
     f, fcap, freached = lim["fable"]
     if freached and "fable-cap" not in seen:
         fb = "; fable seats use %s" % lim["models"]["fallback"] if lim["models"] else ""
-        out.append(("fable-cap", "notice: fable cap reached (%s%% of %s%%)%s" % (
-            fmt_num(f), fcap, fb)))
+        out.append(("fable-cap", "the Fable cap is reached (%s%% of %s%%)%s" % (fmt_num(f), fcap, fb)))
     if lim["qerr"] and "quota-failed" not in seen:
-        out.append(("quota-failed", "notice: quota reading failed (%s); not enforcing the cap "
-                                    "until a reading succeeds" % lim["qerr"]))
+        out.append(("quota-failed", "the quota reading failed (%s); the cap is not enforced until a "
+                                    "reading succeeds" % lim["qerr"]))
     return out
 
 
@@ -1974,6 +1993,7 @@ def cmd_board(sub, a):
             if why:
                 return refuse(EXIT_BOARD, why)
             nonce = begin_launch(run, b)
+            report_seed(a["program"], run, b["state"])
         elif sub == "relaunch":
             if b["state"] != "relaunch":
                 return refuse(EXIT_BOARD, "fleet-board: %s is %s, not relaunch" % (
@@ -2685,8 +2705,7 @@ def lane_cap(prog):
 
 
 def cmd_next(sub, a):
-    """A notice is recorded in the fleet line before it is printed, so a crash in between loses
-    that one notice; deliberate, so a notice never prints twice."""
+    """One decision line per run and job, then hold, lanes and limits. Limit notices are `report`'s."""
     prog = load_program(a["program"])
     rc = need_valid(prog)
     if rc:
@@ -2713,28 +2732,12 @@ def cmd_next(sub, a):
     board = effective_board(prog)
     readings = take_readings(prog, a["program"])
     lim = limits(prog, board, prog["fleet"], readings)
-    # a quota reading that succeeds re-arms the failure notice
-    rearm = readings["ok"] and not readings["err"] and "quota-failed" in prog["fleet"]["notices"]
-    if new_notices(lim, prog["fleet"]["notices"]) or rearm:
-        with ProgramLocked(a["program"]) as pl:  # each notice prints once, ever: record it first
-            prog = pl.prog
-            board = effective_board(prog)
-            lim = limits(prog, board, prog["fleet"], readings)
-            fresh = new_notices(lim, prog["fleet"]["notices"])
-            if rearm:
-                prog["fleet"]["notices"] = [n for n in prog["fleet"]["notices"] if n != "quota-failed"]
-            if fresh or rearm:
-                prog["fleet"]["notices"] += [nid for nid, _ in fresh]
-                pl.write(board)
-    else:
-        fresh = []
     decided, shown_live = decide(prog, {b["slug"]: b for b in board}, cap, lim)
     lines += [decision_line(*d) + (
         model_suffix(lim, "supervisor") if d[1] in ("start", "relaunch") else
         model_suffix(lim, "judgment") if d[1] == "settle" else "") for d in decided]
     lines += decide_jobs(prog, lim)
     lines += ["owner fleet \u2014 %s" % h for h in standing_holds(lim)]
-    lines += [text for _, text in fresh]
     lines.append("hold: set \u2014 %s" % hold["reason"] if hold else "hold: clear")
     lines.append("lanes: %d/%d" % (shown_live, cap))
     lines.append("budget: %s" % fmt_limit(lim["cycle"]))
@@ -2768,6 +2771,27 @@ def answer_example(nums):
         a, "%d, %d" % (a, b) if b else str(a), z)
 
 
+def brief_block(run, b, d):
+    """-> (the run's brief lines as `brief` shows them, the item numbers still shown)."""
+    nums, keep = [], []
+    for ln in (d["brief"] or "").splitlines():
+        h = re.match(r"^Run\s+\S+:\s*(\d+)\s+rulings?\s+drafted\s*$", ln)
+        if h and not keep:
+            # The settler heads its brief with the run-directory slug; `answer` takes the
+            # program's slug, so the header names that one.
+            n = int(h.group(1))
+            ln = "Run %s: %d ruling%s drafted" % (run["slug"], n, "" if n == 1 else "s")
+        m = re.match(r"^\s*(\d+)\.\s", ln)
+        if m and int(m.group(1)) in b["written"]:
+            continue
+        if m:
+            nums.append(int(m.group(1)))
+        keep.append(ln)
+    while keep and (not keep[-1].strip() or keep[-1].startswith("Answer:")):
+        keep.pop()  # the run's own Answer: line; one line for the whole brief follows
+    return keep, nums
+
+
 def cmd_brief(sub, a):
     prog = load_program(a["program"])
     rc = need_valid(prog)
@@ -2779,22 +2803,8 @@ def cmd_brief(sub, a):
         return 0
     nums = []
     for run, b, d in drafts:
-        keep = []
-        for ln in (d["brief"] or "").splitlines():
-            h = re.match(r"^Run\s+\S+:\s*(\d+)\s+rulings?\s+drafted\s*$", ln)
-            if h and not keep:
-                # The settler heads its brief with the run-directory slug; `answer` takes the
-                # program's slug, so the header names that one.
-                n = int(h.group(1))
-                ln = "Run %s: %d ruling%s drafted" % (run["slug"], n, "" if n == 1 else "s")
-            m = re.match(r"^\s*(\d+)\.\s", ln)
-            if m and int(m.group(1)) in b["written"]:
-                continue
-            if m:
-                nums.append(int(m.group(1)))
-            keep.append(ln)
-        while keep and (not keep[-1].strip() or keep[-1].startswith("Answer:")):
-            keep.pop()  # the run's own Answer: line; one line for the whole brief follows
+        keep, more = brief_block(run, b, d)
+        nums += more
         print("\n".join(keep))
         print()
     if len(drafts) == 1:
@@ -2845,6 +2855,9 @@ def cmd_answer(sub, a):
         answers[slug] = text
         b, d = by_slug[slug]
         n = int(d["rulings_n"])
+        for num in dict.fromkeys(re.findall(r"\bQ(\d+)\b", text, re.I)):
+            problems.append("%s: Q%s names an ask, not a ruling; use the ruling's own number "
+                            "inside the brief (1..%d)" % (slug, num, n))
         for kind, nums in re.findall(r"\b(accept|reverse|talk about)\b\s+(\d+(?:\s*,\s*\d+)*)", text):
             for num in re.findall(r"\d+", nums):
                 k = int(num)
@@ -2866,6 +2879,501 @@ def cmd_answer(sub, a):
         else:
             print("unanswered %s" % run["slug"])
     return 0
+
+
+# ---- the quiet report -------------------------------------------------------------------
+# docs/fleet-design.md, "The quiet report". The coordinator tells the owner only what `report`
+# prints. State is <program>.report.json: the runs baselined, the items already confirmed, the
+# asks and their numbers, and one pending batch; every write is atomic and under the program lock.
+
+REPORT_KEYS = {"version": int, "last_n": int, "runs": list, "confirmed": list, "asks": dict,
+               "added": dict, "attached": dict, "limits": list, "note": bool, "pending": (dict, type(None))}
+PUSH_LIMITS = ("cycle-100", "judgment-100", "stop-at", "hold-quota", "hold-disk")
+REPEAT_HEAD = "May repeat an earlier message."
+BASELINE_NOTE = "Earlier results were taken as the starting point; only new ones are listed."
+ASK_KEY_RE = r"[A-Za-z0-9][A-Za-z0-9._:#-]*"
+
+
+def report_path(program):
+    return program + ".report.json"
+
+
+def report_empty():
+    return {"version": 1, "last_n": 0, "runs": [], "confirmed": [], "asks": {}, "added": {},
+            "attached": {}, "limits": [], "note": False, "pending": None}
+
+
+def report_load(program):
+    """The sidecar, or an empty one when there is no file. Unreadable is exit 3, never "nothing
+    to report": it would silently re-announce every landing and renumber every ask."""
+    path = report_path(program)
+    try:
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+    except FileNotFoundError:
+        return report_empty()
+    except OSError as e:
+        raise Fail(EXIT_ERROR, "cannot read %s: %s" % (path, e))
+    try:
+        doc = json.loads(text)
+        if not isinstance(doc, dict) or any(
+                not isinstance(doc.get(k), t) or isinstance(doc.get(k), bool) != (t is bool)
+                for k, t in REPORT_KEYS.items() if k in doc):
+            raise ValueError("unexpected shape")
+    except ValueError as e:
+        raise Fail(EXIT_ERROR, "%s is unreadable (%s); fix it, or delete it, which takes every run's "
+                               "scoreboard as a new silent baseline and restarts ask numbering at Q1" % (
+                                   path, e))
+    for k, v in report_empty().items():
+        doc.setdefault(k, v)
+    return doc
+
+
+def report_save(program, doc):
+    atomic_write(report_path(program), json.dumps(doc, indent=2, sort_keys=True) + "\n",
+                 prefix=".fleet-report-")
+
+
+def unit_names(text):
+    """-> {unit id: what it is} from the objective's unit table (a `| ID | What it is |` header)."""
+    names, cols = {}, None
+    for ln in text.splitlines():
+        if not ln.lstrip().startswith("|"):
+            cols = None if not ln.strip() else cols
+            continue
+        cells = [c.strip() for c in ln.strip().strip("|").split("|")]
+        low = [c.lower() for c in cells]
+        if "id" in low and "what it is" in low:
+            cols = (low.index("id"), low.index("what it is"))
+        elif cols and len(cells) > max(cols) and not re.fullmatch(r"[-: ]+", cells[cols[0]]):
+            if cells[cols[0]] and cells[cols[1]]:
+                names[cells[cols[0]]] = cells[cols[1]]
+    return names
+
+
+SHA_ENTRY = r"(\S+)@[0-9a-f]{7,64}"
+
+
+def scoreboard_facts(path):
+    """-> {"merged", "readied", "closed", "dropped": [unit ids], "names": {id: what}} from an
+    objective's scoreboard, or None when the file or its `## Scoreboard` cannot be read. The union
+    runs over every lane. A Merged or Readied entry that is not `<id>@<sha>` (a torn line) is
+    ignored, so an unparsed entry is never a landing. `Merged/readied:` reads as both."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+    except (OSError, UnicodeDecodeError):
+        return None
+    lines = text.splitlines()
+    blocks = _sb_blocks(lines)
+    if blocks is None:
+        return None
+    facts = {"merged": [], "readied": [], "closed": [], "dropped": [], "names": unit_names(text)}
+
+    def add(key, uid):
+        if uid not in facts[key]:
+            facts[key].append(uid)
+
+    for blk in blocks:
+        for label, keys in (("Merged", ("merged",)), ("Readied", ("readied",)),
+                            ("Merged/readied", ("merged", "readied"))):
+            f = _field_at(lines, blk, label)
+            for item in (f[1] if f else []):
+                m = re.fullmatch(SHA_ENTRY, item)
+                if m:
+                    for k in keys:
+                        add(k, m.group(1))
+        f = _field_at(lines, blk, "Closed")
+        for item in (f[1] if f else []):
+            word = item.split()[0]
+            if word.upper() == "NONE":
+                continue
+            add("closed", word)
+            if "(dropped by the owner" in item:
+                add("dropped", word)
+    return facts
+
+
+def run_items(slug, facts, state):
+    """-> [(key, kind, unit id or slug)] a run has reached: landed (`Merged:`), ready (`Readied:`
+    less `Merged:`), finished another way (any other `Closed:` unit the owner did not drop), done."""
+    out = []
+    for uid in facts["merged"]:
+        out.append(("landed:%s:%s" % (slug, uid), "landed", uid))
+    for uid in facts["readied"]:
+        if uid not in facts["merged"]:
+            out.append(("ready:%s:%s" % (slug, uid), "ready", uid))
+    for uid in facts["closed"]:
+        if uid not in facts["dropped"] and uid not in facts["merged"] and uid not in facts["readied"]:
+            out.append(("finished:%s:%s" % (slug, uid), "finished", uid))
+    if state == "done":
+        out.append(("done:%s" % slug, "done", slug))
+    return out
+
+
+def brief_asks_text(run, b, d):
+    keep, nums = brief_block(run, b, d)
+    return keep + ["Answer: %s: %s" % (run["slug"], answer_example(nums))]
+
+
+OWNER_TITLES = ((r"needs \d+ lanes, cap \d+$", "%(slug)s needs more lanes than the cap allows"),
+                (r"fed by .+, objective missing or invalid", "Objective missing or invalid for %(slug)s"),
+                (r"loop guard", "%(slug)s stopped: two launches closed no unit"))
+LIMIT_REASON = r"(?:cycle budget spent \d+/\d+|stop at \S+ passed)$"
+JOB_LIMIT_REASON = r"(?:usage limit.*|judgment jobs spent \S+|stop at \S+ passed)$"
+
+
+def derive_asks(prog, board, lim, hold_briefs):
+    """-> ([{key, title, lines}] oldest-first discovery order, held keys). Every `next` line that
+    needs the owner (a drafted brief, a verdict job, an `owner` line, an `owner job` line) is one
+    ask; runs stopped by one limit, and jobs paused by one limit, are one ask. A key carries the
+    run's launch count or the job's dispatch count, so a later ask is never an old one."""
+    bmap = {b["slug"]: b for b in board}
+    decided, _ = decide(prog, bmap, lane_cap(prog), lim)
+    asks, held, groups = [], set(), {}
+    drafts = {r["slug"]: (r, b, d) for r, b, d in drafted_runs(prog)}
+    jobs = {j["slug"]: j for j in prog["judgment"]}
+    for slug, word, text in decided:
+        b = bmap[slug]
+        if word == "brief":
+            key = "brief:%s#%d" % (slug, b["launches"])
+            if hold_briefs:
+                held.add(key)
+            else:
+                asks.append({"key": key, "title": "Rulings for %s" % slug,
+                             "lines": brief_asks_text(*drafts[slug])})
+        elif word == "owner":
+            raw = "owner %s — %s" % (slug, text)
+            if re.match(LIMIT_REASON, text):
+                key = "limit:%s" % text
+                if key not in groups:
+                    groups[key] = {"key": key, "title": text[0].upper() + text[1:], "lines": [text], "runs": []}
+                    asks.append(groups[key])
+                groups[key]["runs"].append(slug)
+                continue
+            title = next((t % {"slug": slug} for pat, t in OWNER_TITLES if re.match(pat, text)), None)
+            asks.append({"key": "owner:%s#%d" % (slug, b["launches"]),
+                         "title": title or raw, "lines": [text] if title else []})
+    for g in groups.values():
+        g["lines"].append("Waiting: %s" % ", ".join(g.pop("runs")))
+    jgroups = {}
+    jb = {j["slug"]: j for j in effective_jobs(prog)}
+    for ln in decide_jobs(prog, lim):
+        m = re.match(r"owner job (\S+) — (.*)$", ln)
+        v = re.match(r"verdict job (\S+) — (.*)$", ln)
+        if m and re.match(JOB_LIMIT_REASON, m.group(2)):
+            reason = m.group(2).split(";")[0] if m.group(2).startswith("usage limit") else m.group(2)
+            key = "joblimit:%s" % reason
+            if key not in jgroups:
+                title = ("Judgment work is paused by a usage limit" if reason == "usage limit" else
+                         "Judgment jobs: %s" % reason)
+                jgroups[key] = {"key": key, "title": title, "lines": [], "jobs": []}
+                asks.append(jgroups[key])
+            jgroups[key]["jobs"].append(ln)
+        elif m:
+            asks.append({"key": "ownerjob:%s#%d" % (m.group(1), jb[m.group(1)]["dispatches"]),
+                         "title": ln, "lines": []})
+        elif v:
+            slug = v.group(1)
+            title = ("Design choice: %s" % slug) if jobs[slug]["kind"] == "design" else ln
+            asks.append({"key": "verdict:%s#%d" % (slug, jb[slug]["dispatches"]),
+                         "title": title, "lines": [ln] if title != ln else []})
+    for g in jgroups.values():
+        g["lines"] = g.pop("jobs")
+    return asks, held
+
+
+def ask_hash(ask):
+    return hashlib.sha1(("%s\n%s" % (ask["title"], "\n".join(ask["lines"]))).encode("utf-8")).hexdigest()[:12]
+
+
+def report_asks(doc, prog, board, lim, hold_briefs):
+    """-> the open asks in number order, each {key, n, title, lines, hash}; assigns a number to an
+    ask printed for the first time (never reused) and forgets one that is no longer open."""
+    derived, held = derive_asks(prog, board, lim, hold_briefs)
+    open_asks = list(derived)
+    for key, v in doc["added"].items():
+        open_asks.append({"key": "added:" + key, "title": v["title"], "lines": v["text"].splitlines()})
+    live = {x["key"] for x in open_asks} | held
+    for key in [k for k in doc["asks"] if k not in live]:
+        del doc["asks"][key]
+    for x in open_asks:
+        m = re.fullmatch(r"(verdict|brief):(.+)#(\d+)", x["key"])
+        att = doc["attached"].get("%s:%s" % (m.group(1), m.group(2))) if m else None
+        if att and att.get("n") == int(m.group(3)):  # text attached to this very ask, not an earlier round
+            x["lines"] = x["lines"] + att["text"].splitlines()
+    for x in open_asks:
+        ent = doc["asks"].get(x["key"])
+        if ent is None:
+            doc["last_n"] += 1
+            ent = doc["asks"][x["key"]] = {"n": doc["last_n"], "seen": None, "full": None}
+        x["n"], x["hash"], x["ent"] = ent["n"], ask_hash(x), ent
+    return sorted(open_asks, key=lambda x: x["n"])
+
+
+def limit_phrases(prog, lim, hold):
+    """-> [(key, text)] of the standing limit conditions that are true now (each reported once per
+    time it becomes true): quota at its cap, disk below its floor, the merge hold with its reason."""
+    out = []
+    q, qcap, reached = lim["quota"]
+    if reached:
+        out.append(("hold-quota", "quota is at its cap (%s%% of %s%%), so nothing new starts" % (fmt_num(q), qcap)))
+    free, floor, below = lim["disk"]
+    if below:
+        out.append(("hold-disk", "free disk is below its floor (%sG of %sG), so nothing new starts" % (
+            fmt_num(free), floor)))
+    if hold:
+        out.append(("merge-hold:%s" % hold["reason"], "the merge hold is set: %s" % hold["reason"]))
+    return out
+
+
+def cmd_report(sub, a):
+    program = a["program"]
+    if "sent" in a and ("open" in a or "hold-briefs" in a):
+        raise Fail(EXIT_USAGE, "--sent stands alone")
+    if "sent" in a:
+        return report_sent(a)
+    prog = load_program(program)
+    rc = need_valid(prog)
+    if rc:
+        return rc
+    if "open" in a:
+        with ProgramLocked(program) as pl:  # a number shown is a number kept: save before printing
+            prog = pl.prog
+            rc = need_valid(prog)
+            if rc:
+                return rc
+            doc = report_load(program)
+            board = effective_board(prog)
+            lim = limits(prog, board, prog["fleet"])
+            asks = report_asks(doc, prog, board, lim, False)
+            report_save(program, doc)
+        if not asks:
+            print("Open for you: none")
+            return 0
+        print("Open for you:")
+        for x in asks:
+            print("Q%d. %s" % (x["n"], x["title"]))
+        return 0
+    readings = take_readings(prog, program)
+    hold = load(state_path())["hold"]
+    with ProgramLocked(program) as pl:
+        prog = pl.prog
+        rc = need_valid(prog)
+        if rc:
+            return rc
+        board = effective_board(prog)
+        if readings["ok"] and not readings["err"] and "quota-failed" in prog["fleet"]["notices"]:
+            # a good reading re-arms the failure notice
+            prog["fleet"]["notices"] = [n for n in prog["fleet"]["notices"] if n != "quota-failed"]
+            pl.write(board)
+        lim = limits(prog, board, prog["fleet"], readings)
+        doc = report_load(program)
+        confirmed = set(doc["confirmed"])
+        seeded = False
+        for r in prog["runs"]:  # a run not yet in the state: its scoreboard is the silent baseline
+            if r["slug"] in doc["runs"]:
+                continue
+            facts = scoreboard_facts(r["objective"])
+            b = [x for x in board if x["slug"] == r["slug"]][0]
+            if facts is None and b["state"] != "done":
+                continue
+            keys = [k for k, _, _ in run_items(r["slug"], facts or {
+                "merged": [], "readied": [], "closed": [], "dropped": []}, b["state"])]
+            seeded = seeded or bool(keys)
+            confirmed.update(keys)
+            doc["runs"].append(r["slug"])
+        doc["confirmed"] = sorted(confirmed)
+        if seeded:
+            doc["note"] = True
+        items = []  # (kind, key, text)
+        for r in prog["runs"]:
+            if r["slug"] not in doc["runs"]:
+                continue
+            facts = scoreboard_facts(r["objective"])
+            b = [x for x in board if x["slug"] == r["slug"]][0]
+            for key, kind, uid in run_items(r["slug"], facts or {
+                    "merged": [], "readied": [], "closed": [], "dropped": [], "names": {}}, b["state"]):
+                if key not in confirmed:
+                    name = uid if kind == "done" else (facts or {}).get("names", {}).get(uid, uid)
+                    items.append((kind, key, name if kind == "done" else "%s (%s)" % (name, r["slug"])))
+        now_true = limit_phrases(prog, lim, hold)
+        doc["limits"] = [k for k in doc["limits"] if k in {k2 for k2, _ in now_true}]
+        notices = new_notices(lim, prog["fleet"]["notices"])
+        phrases = list(notices) + [(k, t) for k, t in now_true if k not in doc["limits"]]
+        old = doc["pending"] or {}
+        have = {k for k, _ in phrases}
+        # an unconfirmed batch is replayed until --sent, even after its condition has cleared
+        carried = [(k, old["texts"][k]) for k in old.get("notices", []) + old.get("limits", [])
+                   if k not in have and k in old.get("texts", {})]
+        notice_keys = {k for k, _ in notices} | set(old.get("notices", []))
+        phrases = carried + phrases
+        asks = report_asks(doc, prog, board, lim, "hold-briefs" in a)
+        new_ask = any(x["ent"]["seen"] is None for x in asks)
+        changed = any(x["ent"]["seen"] not in (None, x["hash"]) for x in asks)
+        first_unshown = bool(asks) and asks[0]["ent"]["full"] != asks[0]["hash"]
+        if not (items or phrases or new_ask or changed or first_unshown or doc["note"]):
+            doc["pending"] = None
+            report_save(program, doc)
+            print("report: nothing")
+            return 0
+        lines = []
+        if doc["pending"]:
+            lines.append(REPEAT_HEAD)
+        if doc["note"]:
+            lines.append(BASELINE_NOTE)
+        head = []
+        for kind, label in (("landed", "Landed"), ("ready", "Ready, not merged"),
+                            ("finished", "Finished another way")):
+            got = [t for k, _, t in items if k == kind]
+            if got:
+                head.append("%s: %s" % (label, ", ".join(got)))
+        if head:
+            lines.append(". ".join(head) + ".")
+        done = [t for k, _, t in items if k == "done"]
+        if done:
+            lines.append("Done: %s." % ", ".join(done))
+        if phrases:
+            lines.append("Limits: %s." % ". ".join(t for _, t in phrases))
+        listed = {}
+        if asks:
+            lines.append("Open for you:")
+            for i, x in enumerate(asks):
+                lines.append("Q%d. %s" % (x["n"], x["title"]))
+                if i == 0 and x["ent"]["full"] != x["hash"]:
+                    lines += x["lines"]
+                listed[x["key"]] = {"hash": x["hash"], "full": i == 0}
+        push = new_ask or any(k in PUSH_LIMITS for k, _ in phrases)
+        pend = {"items": [k for _, k, _ in items],
+                "notices": [k for k, _ in phrases if k in notice_keys],
+                "limits": [k for k, _ in phrases if k not in notice_keys],
+                "texts": {k: t for k, t in phrases},
+                "asks": listed, "note": doc["note"]}
+        pend["id"] = hashlib.sha1(json.dumps([lines, pend], sort_keys=True).encode("utf-8")).hexdigest()[:12]
+        doc["pending"] = pend
+        report_save(program, doc)
+    print("\n".join(lines))
+    if push:
+        print("push: yes")
+    print("batch: %s" % pend["id"])
+    return 0
+
+
+def report_sent(a):
+    """`report --sent <id>`: the coordinator emitted that batch. Marks exactly its items confirmed
+    and writes its notices to the fleet line (after the send, so a crash cannot lose one)."""
+    program = a["program"]
+    prog = load_program(program)
+    rc = need_valid(prog)
+    if rc:
+        return rc
+    with ProgramLocked(program) as pl:
+        prog = pl.prog
+        rc = need_valid(prog)
+        if rc:
+            return rc
+        doc = report_load(program)
+        pend = doc["pending"]
+        if not pend or pend["id"] != a["sent"]:
+            return refuse(EXIT_BOARD, "fleet-board: %s is not the pending batch (%s); nothing changed" % (
+                a["sent"], pend["id"] if pend else "none pending"))
+        # the sidecar is saved first: a crash after it can only re-announce a notice, and a crash
+        # before it leaves the batch pending, so no crash counts a notice as delivered unsent
+        fresh = [n for n in pend["notices"] if n not in prog["fleet"]["notices"]]
+        doc["confirmed"] = sorted(set(doc["confirmed"]) | set(pend["items"]))
+        # only a hold still true now is marked reported: one seen to clear is reportable again
+        lim = limits(prog, effective_board(prog), prog["fleet"], take_readings(prog, program))
+        active = {k for k, _ in limit_phrases(prog, lim, load(state_path())["hold"])}
+        doc["limits"] = [k for k in dict.fromkeys(doc["limits"] + pend["limits"]) if k in active]
+        for key, v in pend["asks"].items():
+            ent = doc["asks"].get(key)
+            if ent:
+                ent["seen"] = v["hash"]
+                if v["full"]:
+                    ent["full"] = v["hash"]
+        if pend["note"]:
+            doc["note"] = False
+        doc["pending"] = None
+        report_save(program, doc)
+        if fresh:
+            prog["fleet"]["notices"] += fresh
+            pl.write(effective_board(prog))
+    print("sent %s" % a["sent"])
+    return 0
+
+
+def report_seed(program, run, state):
+    """`board launch`: a run the report state does not know takes its scoreboard as a silent
+    baseline. Called under the program lock; an unreadable sidecar is left for `report` to refuse."""
+    try:
+        doc = report_load(program)
+        if run["slug"] in doc["runs"]:
+            return
+        facts = scoreboard_facts(run["objective"])
+        if facts is None:
+            return
+        doc["confirmed"] = sorted(set(doc["confirmed"]) | {k for k, _, _ in run_items(
+            run["slug"], facts, state)})
+        doc["runs"].append(run["slug"])
+        report_save(program, doc)
+    except (Fail, OSError, TypeError, ValueError, KeyError, AttributeError):
+        pass  # the launch must not abort over the report state
+
+
+def cmd_ask(sub, a):
+    program = a["program"]
+    with ProgramLocked(program) as pl:
+        rc = need_valid(pl.prog)
+        if rc:
+            return rc
+        doc = report_load(program)
+        if sub == "add" and re.match(r"(verdict|brief):", a.get("key", "")):
+            need(a, "key", "file")
+            if "title" in a:
+                raise Fail(EXIT_USAGE, "a verdict: or brief: key attaches text to the board's own ask; "
+                                       "it takes no --title")
+            kind, _, slug = a["key"].partition(":")
+            board = effective_board(pl.prog)
+            derived, _ = derive_asks(pl.prog, board, limits(pl.prog, board, pl.prog["fleet"]), False)
+            hit = [x["key"] for x in derived if x["key"].startswith("%s:%s#" % (kind, slug))]
+            if not hit:
+                return refuse(EXIT_BOARD, "fleet-board: the board has no open %s ask for %s; nothing "
+                                          "to attach to" % (kind, slug))
+            text = read_text(a["file"], "ask text").rstrip("\n")
+            verb = "updated" if a["key"] in doc["attached"] else "attached"
+            doc["attached"][a["key"]] = {"n": int(hit[0].rsplit("#", 1)[1]), "text": text}
+            report_save(program, doc)
+            print("ask %s %s" % (a["key"], verb))
+            return 0
+        if sub == "add":
+            need(a, "key", "title", "file")
+            if not re.fullmatch(ASK_KEY_RE, a["key"]):
+                raise Fail(EXIT_USAGE, "--key must be letters, digits and . _ : # -")
+            title = a["title"].strip()
+            if not title or "\n" in title:
+                raise Fail(EXIT_USAGE, "--title must be one non-empty line")
+            text = read_text(a["file"], "ask text").rstrip("\n")
+            verb = "updated" if a["key"] in doc["added"] else "added"
+            doc["added"][a["key"]] = {"title": title, "text": text}
+            report_save(program, doc)
+            print("ask %s %s" % (a["key"], verb))
+            return 0
+        need(a, "id")
+        m = re.fullmatch(r"Q(\d+)", a["id"])
+        if not m:
+            raise Fail(EXIT_USAGE, "--id must be Q<n>")
+        n = int(m.group(1))
+        hit = [k for k, v in doc["asks"].items() if v["n"] == n]
+        if not hit:
+            return refuse(EXIT_BOARD, "fleet-board: Q%d is not an open ask" % n)
+        if not hit[0].startswith("added:"):
+            return refuse(EXIT_BOARD, "fleet-board: Q%d comes from the board; it drops out of the "
+                                      "list by itself when its state changes" % n)
+        doc["added"].pop(hit[0][len("added:"):], None)
+        del doc["asks"][hit[0]]
+        report_save(program, doc)
+        print("ask Q%d closed" % n)
+        return 0
 
 
 # ---- command line -----------------------------------------------------------------------
@@ -2902,14 +3410,18 @@ PROGRAM_SPEC = {
     ("spend", None): ((), ()),
     ("actuals", None): ((), ()),
     ("next", None): ((), ()),
+    ("report", None): (("sent",), ("open", "hold-briefs")),
+    ("ask", "add"): (("key", "title", "file"), ()),
+    ("ask", "close"): (("id",), ()),
 }
 USAGE = ("usage: stu-fleet hold set|clear|status | lock take|release|status|arm|merge-at [flags] | "
          "program check P | board show|launch|record|requeue|idle|relaunch|judgment|judged|verdict|draft|settled|set-cap|set-budget|set-limit P [flags] | spend P | actuals P | next P | "
-         "brief P | answer P --line TEXT")
+         "brief P | answer P --line TEXT | report P [--open] [--hold-briefs] [--sent ID] | "
+         "ask add P --key K [--title T] --file F | ask close P --id Q<n>")
 
 
 def parse(argv):
-    if argv and argv[0] in ("spend", "next", "actuals", "brief", "answer"):
+    if argv and argv[0] in ("spend", "next", "actuals", "brief", "answer", "report"):
         key, rest = (argv[0], None), argv[1:]
     elif len(argv) >= 2 and (argv[0], argv[1]) in PROGRAM_SPEC:
         key, rest = (argv[0], argv[1]), argv[2:]
@@ -2942,7 +3454,7 @@ def parse(argv):
 
 DISPATCH = {"hold": cmd_hold, "lock": cmd_lock, "program": cmd_program, "board": cmd_board,
             "spend": cmd_spend, "actuals": cmd_actuals, "next": cmd_next, "brief": cmd_brief,
-            "answer": cmd_answer}
+            "answer": cmd_answer, "report": cmd_report, "ask": cmd_ask}
 
 
 def main(argv):
