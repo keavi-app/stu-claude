@@ -1,6 +1,6 @@
 # Fleet standing limits: quota cap, model policy, disk floor
 
-Status: draft for the owner's yes. Nothing is built.
+Status: approved by the owner 2026-12-01, with the two decisions at the end.
 
 ## Problem
 
@@ -65,7 +65,7 @@ these limits the same way.
 | Quota cap | No new start, relaunch or judgment dispatch. `next` prints `owner fleet — quota <q>% at cap <c>%`. |
 | Fable cap | Seats set to `fable` use `fallback` instead. `next` prints one `notice:` the first time. |
 | Disk floor | No new start or relaunch. `next` prints `owner fleet — disk <n>G below floor <f>G`. |
-| Reading fails | Treated as reached: hold starts and say once why. A failed reading never lets work start. |
+| Reading fails | Work carries on as if under the cap. `next` prints one `notice: quota reading failed (<why>); not enforcing the cap until a reading succeeds`, and the failure is logged. |
 
 - Live supervisors are not stopped, the same as the cycle budget today. Their current cycle
   finishes, so usage can overshoot a cap by what one cycle per live run spends.
@@ -95,10 +95,9 @@ model lines); `docs/fleet-design.md` (program headers); `skills/init` (the `quot
 README, CHANGELOG, version bump. One implementer and one reviewer. Roughly the size of the
 merge-gate fix, without its concurrency.
 
-## Choices for the owner
+## Owner decisions (2026-12-01)
 
-1. **At a quota cap, hold new work only (recommended), or also stop live supervisors?** Holding
-   only matches today's budget rule and loses no work, but can overshoot by about one cycle per
-   live run. Stopping live runs keeps the cap exact but abandons work mid-cycle.
-2. **When a reading fails, hold starts (recommended), or carry on?** Holding is safe but a network
-   blip pauses the fleet until the next wave.
+1. At a quota cap, hold new work only. Live supervisors finish; overshoot of about one cycle per
+   live run is accepted.
+2. When a reading fails, carry on, with one notice. A network blip never pauses the fleet; the
+   cost is that a long outage of the quota source leaves the cap unenforced, which the notice says.
