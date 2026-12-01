@@ -961,6 +961,22 @@ def test_fleet_max_lanes_key():
         check("fleet_max_lanes per repo", run(app, env_for(home, gh, **extra))[0], 3)
 
 
+def test_quota_command_key():
+    """`quota_command` is family-only, free text, default empty."""
+    with tempfile.TemporaryDirectory() as tmp:
+        home, repo, gh = setup(tmp)
+        cfgp = os.path.join(repo, ".claude", "stu.md")
+        env = env_for(home, gh)
+        write(cfgp, "---\nowner: o\n---\n")
+        check("QUOTA_COMMAND default", parse(run(repo, env)[1]).get("QUOTA_COMMAND"), "")
+        write(cfgp, "---\nowner: o\nquota_command: ~/bin/quota-check --week\n---\n")
+        check("QUOTA_COMMAND set", parse(run(repo, env)[1]).get("QUOTA_COMMAND"),
+              "~/bin/quota-check --week")
+    with tempfile.TemporaryDirectory() as tmp:
+        home, app, lib, gh, extra, cfg = fam_setup(tmp, lib_over={"quota_command": "x"})
+        check("quota_command per repo", run(app, env_for(home, gh, **extra))[0], 3)
+
+
 def test_merge_lock_key():
     """`merge_lock` is a family key: on|off, default off, validated, never per row."""
     with tempfile.TemporaryDirectory() as tmp:
@@ -1022,7 +1038,7 @@ for t in (test_review_round_one, test_flat_config_equivalence, test_flat_merge_m
           test_lookup_order, test_frontmatter_overrides, test_section_body,
           test_shell_safety, test_offline_origin_and_home_lookup,
           test_home_lookup_hash_slug_fallback, test_stu_config_missing,
-          test_bom_unclosed_and_exact_section, test_section_comments_and_triage_extra, test_merge_lock_key, test_fleet_max_lanes_key, test_owner_hold_key):
+          test_bom_unclosed_and_exact_section, test_section_comments_and_triage_extra, test_merge_lock_key, test_fleet_max_lanes_key, test_owner_hold_key, test_quota_command_key):
     t()
 
 if FAILURES:

@@ -2198,6 +2198,204 @@ def test_set_cap_and_budget():
     check("set-budget on a program that fails its check changes nothing", (rc, open(PROG, "rb").read()), (1, broken))
 
 
+QUOTA_FILE = os.path.join(TMP, "quota-reading.txt")
+QUOTA_CMD = os.path.join(TMP, "fake-quota")
+write(QUOTA_CMD, "#!/bin/sh\n[ \"$(head -n1 %s)\" = FAIL ] && { echo boom >&2; exit 1; }\ncat %s\n" % (QUOTA_FILE, QUOTA_FILE))
+os.chmod(QUOTA_CMD, 0o755)
+
+
+def quota(seven_day, fable=None):
+    write(QUOTA_FILE, "seven_day: %s%% resets 2023-11-20T00:00:00Z\n%s" % (
+        seven_day, "" if fable is None else "seven_day_fable: %s%% resets 2023-11-20T00:00:00Z\n" % fable))
+
+
+def lfleet(*args, free="500", cmd=QUOTA_CMD, **kw):
+    """pfleet with the quota command faked (a script printing `seven_day: N% resets ...`) and the
+    free disk space injected, never the real volume."""
+    kw.setdefault("extra", {})
+    kw["extra"].update({"STU_FLEET_QUOTA_COMMAND": cmd, "STU_FLEET_FREE_GB": free})
+    return pfleet(*args, **kw)
+
+
+def notices(out):
+    return [x for x in out if x.startswith("notice")]
+
+
+def test_standing_limits_check():
+    a = objective("sl0")
+    ok = HEADER + "Quota cap: 88%\nFable cap: 100%\nModels: supervisor sonnet; judgment opus; fallback sonnet\nDisk floor: 100G\n"
+    program([("alpha", a, "none", "none")], header=ok)
+    rc, out, err = lfleet("program", "check", PROG)
+    check("standing headers parse", (rc, out[-1], "quota-cap: 88%" in out, "models: supervisor sonnet; judgment opus; fallback sonnet" in out,
+                                      "disk-floor: 100G" in out), (0, "OK", True, True, True))
+    for name, line in (("quota above 100", "Quota cap: 101%"), ("quota no percent sign", "Quota cap: 88"),
+                       ("quota zero", "Quota cap: 0%"), ("fable word", "Fable cap: lots"),
+                       ("disk no unit", "Disk floor: 100"), ("disk zero", "Disk floor: 0G"),
+                       ("models missing a seat", "Models: supervisor sonnet; judgment opus"),
+                       ("models unknown model", "Models: supervisor gpt; judgment opus; fallback sonnet"),
+                       ("models seat twice", "Models: supervisor sonnet; supervisor opus; judgment opus; fallback sonnet"),
+                       ("models fallback fable", "Models: supervisor sonnet; judgment opus; fallback fable"),
+                       ("models none", "Models: none")):
+        program([("alpha", a, "none", "none")], header=HEADER + line + "\n")
+        rc, out, err = lfleet("program", "check", PROG)
+        check("check refuses " + name, (rc, out[-1]), (1, "BLOCKED"))
+    program([("alpha", a, "none", "none")], header=HEADER + "Quota cap: 88%\nQuota cap: 90%\n")
+    check("check refuses a header twice", lfleet("program", "check", PROG)[0], 1)
+    for line in ("Quota cap: 88%", "Fable cap: 50%"):
+        program([("alpha", a, "none", "none")], header=HEADER + line + "\n")
+        rc, out, err = lfleet("program", "check", PROG, cmd="")
+        check("a cap with no quota_command is refused: " + line, (rc, "quota_command" in out[0]), (1, True))
+    program([("alpha", a, "none", "none")], header=HEADER + "Quota cap: none\nFable cap: none\nDisk floor: 100G\n")
+    check("no cap needs no quota_command", lfleet("program", "check", PROG, cmd="")[0], 0)
+
+
+def test_quota_cap_and_disk_floor():
+    a, b = objective("sl1"), objective("sl2")
+    j = "\n## Judgment work\n- g1: groom | scope: s | output: /o | feeds: none\n"
+    g = objective("sl2g", scoreboard=SB)
+    runs = [("alpha", a, "none", "none"), ("beta", b, "none", "none"), ("gamma", g, "none", "none")]
+    tail = "\n## Fleet board\n" + brd("alpha", "live", c=1, l=1) + "\n" + brd("gamma", "relaunch", p="10 \u2014 cap") + "\n"
+    program(runs, header=HEADER + "Quota cap: 88%\n", tail=j + tail)
+    open(PROG + ".limits.log", "w").close()
+    os.remove(PROG + ".limits.log")
+    quota(91)
+    rc, out, err = lfleet("next", PROG)
+    check("at the quota cap: nothing starts, the live run is untouched", out[:3], [
+        "live alpha", "wait beta \u2014 quota 91% at cap 88%", "wait gamma \u2014 quota 91% at cap 88%"])
+    check("at the cap a judgment job waits, one owner fleet line names the cap", out[3:5], [
+        "wait job g1 \u2014 quota 91% at cap 88%", "owner fleet \u2014 quota 91% at cap 88%"])
+    check("the 80% notice prints with it, and the wave line shows the reading", (notices(out), out[-1]), (
+        ["notice: quota 80% of cap (91% of 88%)"], "quota: 91%/88%"))
+    check("the reading is logged with the time", open(PROG + ".limits.log").read(),
+          "2023-11-14T22:13:20Z seven_day=91%\n")
+    rc, out, err = lfleet("board", "relaunch", PROG, "--run", "gamma")
+    check("relaunch refused 13 at the cap, nothing written", (rc, out[0].startswith("REFUSED "), "quota 91% at cap 88%" in out[0]), (13, True, True))
+    rc, out, err = lfleet("board", "judgment", PROG, "--job", "g1")
+    check("judgment refused 13 at the cap", (rc, "quota 91% at cap 88%" in out[0]), (13, True))
+    # exactly at the cap counts; one below does not
+    quota(88)
+    check("exactly at the cap holds", lfleet("next", PROG)[1][1], "wait beta \u2014 quota 88% at cap 88%")
+    quota(87)
+    out = lfleet("next", PROG)[1]
+    check("under the cap, starts and judging run", (out[1], out[3]), ("start beta", "judge g1"))
+    check("nothing printed about the cap under it", [x for x in out if x.startswith("owner fleet")], [])
+    rc, out, err = lfleet("board", "relaunch", PROG, "--run", "gamma", extra={"STU_FLEET_NONCE": NONCE})
+    check("relaunch allowed under the cap", (rc, out[-1]), (0, "nonce: " + NONCE))
+    # the 80% notice is not a hold
+    program(runs[:2], header=HEADER + "Quota cap: 88%\n")
+    quota(72)
+    out = lfleet("next", PROG)[1]
+    check("80% of the cap: a notice once, still starts", (out[1], notices(out)), ("start beta", ["notice: quota 80% of cap (72% of 88%)"]))
+    check("the 80% notice is silent the second time", notices(lfleet("next", PROG)[1]), [])
+    quota(10)
+    program(runs[:2], header=HEADER + "Quota cap: none\n")
+    open(PROG + ".limits.log", "w").close()
+    check("cap none reads nothing", (lfleet("next", PROG, cmd="/no/such/command")[1][1], open(PROG + ".limits.log").read()), ("start beta", ""))
+    # disk floor, free space injected
+    program(runs[:2], header=HEADER + "Disk floor: 100G\n", tail=j)
+    out = lfleet("next", PROG, free="64.5")[1]
+    check("disk floor holds the first start", out[0], "wait alpha \u2014 disk 64.5G below floor 100G")
+    check("disk floor owner line and wave line", ("owner fleet \u2014 disk 64.5G below floor 100G" in out, out[-1]), (True, "disk: 64.5G/100G"))
+    check("disk holds judging too", "wait job g1 \u2014 disk 64.5G below floor 100G" in out, True)
+    check("at the floor does not hold", lfleet("next", PROG, free="100")[1][0], "start alpha")
+    check("the disk reading is logged", open(PROG + ".limits.log").read().splitlines()[-1].endswith("disk_free=100.0G"), True)
+    check("quota and disk both hold", [x for x in lfleet("next", PROG, free="5")[1] if x.startswith("owner fleet")],
+          ["owner fleet \u2014 disk 5G below floor 100G"])
+
+
+def test_fable_cap_and_models():
+    a, b = objective("sl3"), objective("sl4")
+    j = "\n## Judgment work\n- g1: groom | scope: s | output: /o | feeds: none\n"
+    runs = [("alpha", a, "none", "none")]
+    hdr = HEADER + "Fable cap: 100%\nModels: supervisor fable; judgment fable; fallback sonnet\n"
+    program(runs, header=hdr, tail=j)
+    quota(40, fable=30)
+    out = lfleet("next", PROG)[1]
+    check("under the Fable cap the seats keep fable", out[:2], ["start alpha | model: fable", "judge g1 | model: fable"])
+    quota(40, fable=100)
+    out = lfleet("next", PROG)[1]
+    check("at the Fable cap, fable seats use the fallback", out[:2], ["start alpha | model: sonnet", "judge g1 | model: sonnet"])
+    check("one notice names the fallback", notices(out), ["notice: fable cap reached (100% of 100%); fable seats use sonnet"])
+    check("the notice is silent the second time", notices(lfleet("next", PROG)[1]), [])
+    check("the Fable cap is not a hold", [x for x in out if x.startswith("owner fleet")], [])
+    program(runs, header=HEADER + "Models: supervisor opus; judgment fable; fallback sonnet\n", tail=j)
+    out = lfleet("next", PROG, cmd="")[1]
+    check("a Models line with no cap: supervisor and judgment as written", out[:2], ["start alpha | model: opus", "judge g1 | model: fable"])
+    program(runs, header=HEADER + "Models: supervisor inherit; judgment opus; fallback opus\n", tail=j)
+    check("inherit is printed as the value", lfleet("next", PROG)[1][0], "start alpha | model: inherit")
+    program(runs, header=HEADER, tail=j)
+    check("no Models line leaves the lines as they were", lfleet("next", PROG)[1][:2], ["start alpha", "judge g1"])
+    # relaunch carries the model too
+    o = relaunch_setup(header=HEADER + "Models: supervisor sonnet; judgment opus; fallback sonnet\n")
+    check("a relaunch line carries the model", pfleet("next", PROG)[1][0],
+          "relaunch alpha \u2014 10 \u2014 cycle cap exhausted | model: sonnet")
+
+
+def test_quota_reading_fails():
+    a, b = objective("sl5"), objective("sl6")
+    runs = [("alpha", a, "none", "none"), ("beta", b, "none", "none")]
+    program(runs, header=HEADER + "Quota cap: 88%\n")
+    write(QUOTA_FILE, "FAIL\n")
+    rc, out, err = lfleet("next", PROG)
+    why = "quota command exited 1"
+    note = "notice: quota reading failed (%s); not enforcing the cap until a reading succeeds" % why
+    check("a failed reading holds nothing and notices once", (rc, out[0], notices(out)), (0, "start alpha", [note]))
+    check("the failure is logged", open(PROG + ".limits.log").read().splitlines()[-1], "2023-11-14T22:13:20Z quota-failed " + why)
+    check("the notice is not repeated while it keeps failing", notices(lfleet("next", PROG)[1]), [])
+    check("relaunch and judgment run through a failed reading", lfleet("board", "launch", PROG, "--run", "alpha")[0], 0)
+    quota(10)
+    out = lfleet("next", PROG)[1]
+    check("a good reading is quiet and re-arms the notice", notices(out), [])
+    write(QUOTA_FILE, "FAIL\n")
+    check("a later failure notices again", notices(lfleet("next", PROG)[1]), [note])
+    write(QUOTA_FILE, "weekly: 3%\n")
+    check("output with no seven_day line is a failed reading", [x for x in notices(lfleet("next", PROG)[1])], [])
+    quota(20)
+    lfleet("next", PROG)  # a good reading re-arms the notice
+    rc, out, err = lfleet("next", PROG, cmd="/no/such/command")
+    check("a command that cannot run is a failed reading", (rc, any("quota reading failed" in x for x in out)), (0, True))
+    program(runs, header=HEADER + "Fable cap: 90%\n")
+    quota(20)
+    out = lfleet("next", PROG)[1]
+    check("a Fable cap with no seven_day_fable line is a failed reading", [x for x in out if "seven_day_fable" in x][:1],
+          ["notice: quota reading failed (quota command printed no seven_day_fable line); not enforcing the cap until a reading succeeds"])
+
+
+def test_set_limit():
+    a = objective("sl7")
+    runs = [("alpha", a, "none", "none")]
+    program(runs, header=HEADER + "Cycle budget: 9\n")
+    for flag, val, line, said in (
+            ("--quota", "88%", "Quota cap: 88%", "fleet-board: quota cap none -> 88%"),
+            ("--quota", "40", "Quota cap: 40%", "fleet-board: quota cap 88% -> 40%"),
+            ("--fable", "100%", "Fable cap: 100%", "fleet-board: fable cap none -> 100%"),
+            ("--disk", "100G", "Disk floor: 100G", "fleet-board: disk floor none -> 100G"),
+            ("--disk", "80", "Disk floor: 80G", "fleet-board: disk floor 100G -> 80G"),
+            ("--models", "supervisor sonnet; judgment opus; fallback sonnet",
+             "Models: supervisor sonnet; judgment opus; fallback sonnet", "fleet-board: models none -> supervisor sonnet; judgment opus; fallback sonnet"),
+            ("--quota", "none", "Quota cap: none", "fleet-board: quota cap 40% -> none")):
+        before = open(PROG).read()
+        rc, out, err = lfleet("board", "set-limit", PROG, flag, val)
+        new = open(PROG).read()
+        want_lines = [l for l in new.splitlines() if l.startswith(line.split(":")[0] + ":")]
+        check("set-limit %s %s" % (flag, val), (rc, out, want_lines), (0, [said], [line]))
+        gone = [l for l in before.splitlines() if l not in new.splitlines()]
+        check("set-limit %s %s changes only that header" % (flag, val), all(
+            l.startswith(line.split(":")[0] + ":") for l in gone), True)
+    check("the header sits among the headers, not in a section", open(PROG).read().index("Disk floor:") < open(PROG).read().index("## Runs"), True)
+    check("the program still checks", lfleet("program", "check", PROG)[0], 0)
+    frozen = open(PROG, "rb").read()
+    for flag, val in (("--quota", "150%"), ("--quota", "x"), ("--fable", "0"), ("--disk", "10GB"), ("--disk", "-3"),
+                      ("--models", "supervisor sonnet"), ("--models", "none")):
+        check("set-limit %s %s is usage, file unchanged" % (flag, val), (lfleet("board", "set-limit", PROG, flag, val)[0], open(PROG, "rb").read()), (2, frozen))
+    check("set-limit needs a flag", lfleet("board", "set-limit", PROG)[0], 2)
+    rc, out, err = lfleet("board", "set-limit", PROG, "--quota", "50%", cmd="")
+    check("a cap with no quota_command is refused, file unchanged", (rc, "quota_command" in out[0], open(PROG, "rb").read()), (1, True, frozen))
+    rc, out, err = lfleet("board", "set-limit", PROG, "--quota", "50%", "--disk", "60G")
+    check("two flags in one call", (rc, len(out)), (0, 2))
+    check("set-limit takes no --run", lfleet("board", "set-limit", PROG, "--run", "alpha", "--disk", "9G")[0], 2)
+
+
 for t in (test_no_file_means_no_hold, test_lock_take_basics, test_hold_refuses_take,
           test_hold_returns_holder_and_records_landing, test_release_landed_during_hold,
           test_stale_holder_released_on_the_forge, test_forge_unreachable_refuses,
@@ -2209,7 +2407,9 @@ for t in (test_no_file_means_no_hold, test_lock_take_basics, test_hold_refuses_t
           test_next, test_review_fixes, test_fleet_usage, test_declared_lanes, test_closed_count,
           test_board_v2_grammar, test_loop_guard, test_nonces, test_idle, test_relaunch, test_one_supervisor_per_run, test_set_cap_and_budget,
           test_limits_and_next, test_board_v4_and_draft, test_board_settled, test_skim_only_run_settles_to_done, test_settled_crash_and_guards, test_brief_and_answer, test_actuals, test_actuals_review_fixes, test_v2_board_migrates,
-          test_judgment_jobs, test_design_verdict_loop, test_job_grammar):
+          test_judgment_jobs, test_design_verdict_loop, test_job_grammar,
+          test_standing_limits_check, test_quota_cap_and_disk_floor, test_fable_cap_and_models,
+          test_quota_reading_fails, test_set_limit):
     t()
 
 if FAILURES:

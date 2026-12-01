@@ -40,6 +40,10 @@
                                         rewrite the program's `Cycle budget:` (added when absent);
                                         refused 13 below the cycles used, 1 if the program check then
                                         fails (file unchanged); prints old and new. Owner's yes only
+  stu-fleet board set-limit PROGRAM --quota N%|none | --fable N%|none | --models LINE | --disk NG|none
+                                        rewrite (or add) that standing-limit header; refused 1 if the
+                                        program check then fails (file unchanged); prints old and
+                                        new. Owner's explicit words only
   stu-fleet board judgment PROGRAM --job SLUG
                                         a queued groom, audit or design job -> live; counts one dispatch
   stu-fleet board judged PROGRAM --job SLUG --return FILE
@@ -217,6 +221,17 @@ the program clock is at or after it). Limits change only through `board set-cap`
 refused (13) when judgment jobs are spent or Stop at has passed; it prints
 `judgment-jobs: <used>/<limit|none>`.
 
+Standing limits (headers `Quota cap:`, `Fable cap:`, `Models:`, `Disk floor:`, all optional): `next`,
+`board relaunch` and `board judgment` take one reading of what a header names (the Stu config's
+`quota_command` prints `seven_day: N% resets ...` and `seven_day_fable: N% ...`; free space on the run
+home's volume) and append it to `<program>.limits.log`. At the quota cap or below the disk floor a run
+that would start or relaunch prints `wait <slug> — quota <q>% at cap <c>%` (`disk <n>G below floor
+<f>G`), a queued job `wait job <slug> — ...`, and one `owner fleet — ...` line follows; relaunch and
+judgment are refused 13. A live run is never stopped. At the Fable cap a seat whose model is `fable`
+uses the `fallback` model. A failed quota reading is not a hold: one `notice: quota reading failed
+(<why>); not enforcing the cap until a reading succeeds`. With a `Models:` header, `start`,
+`relaunch` and `judge` lines end `| model: <m>`; the coordinator passes exactly that value.
+
 `next` prints, in Runs order, `start|wait|settle|owner|relaunch|live|done <slug>` lines (`—`
 separates the reason). A queued run that would start, and a `relaunch` run, become
 `owner <slug> — cycle budget spent <used>/<limit>` or `owner <slug> — stop at <time> passed`
@@ -287,6 +302,7 @@ import json
 import os
 import re
 import secrets
+import shutil
 import signal
 import subprocess
 import sys
@@ -753,7 +769,11 @@ SLUG_RE = r"[A-Za-z0-9][A-Za-z0-9._-]*"
 STATES = ("queued", "live", "settle", "relaunch", "owner", "done")
 NEXT_STATE = {"none": "done", "settle": "settle", "relaunch": "relaunch", "owner": "owner"}
 HEADER_KEYS = ("Owner", "Max live lanes", "Cycle budget", "Judgment jobs", "Stop at",
-               "Settle mode", "Merge lock")
+               "Settle mode", "Merge lock", "Quota cap", "Fable cap", "Models", "Disk floor")
+PCT_RE = r"(?:100|[1-9][0-9]?)%"
+DISK_RE = r"[1-9][0-9]*G"
+MODEL_NAMES = ("opus", "sonnet", "fable", "inherit")
+MODEL_SEATS = ("supervisor", "judgment", "fallback")
 STOP_AT_RE = r"\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d)?(?:Z|[+-]\d\d:\d\d)"
 JUDGMENT_KINDS = ("groom", "audit", "design")
 JOB_STATES = ("queued", "live", "verdict", "owner", "done")
@@ -819,7 +839,8 @@ def split_list(v):
     return [x.strip() for x in v.split(",") if x.strip()]
 
 
-NOTICE_IDS = ("cycle-80", "cycle-100", "judgment-80", "judgment-100", "stop-at")
+NOTICE_IDS = ("cycle-80", "cycle-100", "judgment-80", "judgment-100", "stop-at",
+              "quota-80", "fable-cap", "quota-failed")
 V4_LINE = (r"- (%s) \| state: (\S+) \| cycles: (\d+) \| launches: (\d+) \| from: (\d+) \| "
            r"closed: (\d+) \| dry: (\d+) \| nonce: (\S+) \| agents: (\d+) \| out: (\d+) \| "
            r"draft: (.+?) \| written: (none|\d+(?:,\d+)*) \| handoff: (.+?) \| stop: (.+)" % SLUG_RE)
@@ -1039,6 +1060,18 @@ def validate_program(prog, block):
                                    "(2026-11-12T18:00:00+00:00) or none")
     if "Merge lock" in h and h["Merge lock"][0] not in ("on", "off"):
         block(h["Merge lock"][1], "Merge lock: must be on or off")
+    for k in ("Quota cap", "Fable cap"):
+        if k in h and h[k][0] != "none" and not re.fullmatch(PCT_RE, h[k][0]):
+            block(h[k][1], "%s: must be a whole percent from 1 to 100 (88%%) or none" % k)
+        elif k in h and h[k][0] != "none" and not quota_command():
+            block(h[k][1], "%s: needs a quota source, but the Stu config has no quota_command; "
+                           "set it, or use none" % k)
+    if "Disk floor" in h and h["Disk floor"][0] != "none" and not re.fullmatch(DISK_RE, h["Disk floor"][0]):
+        block(h["Disk floor"][1], "Disk floor: must be whole gigabytes (100G) or none")
+    if "Models" in h:
+        _, bad = parse_models(h["Models"][0])
+        if bad:
+            block(h["Models"][1], "Models: %s" % bad)
     slugs = {}
     for r in prog["runs"]:
         if r["slug"] in slugs:
@@ -1284,12 +1317,129 @@ def loop_guard(run, b):
         b["stop"] = "loop guard \u2014 2 launches closed no unit; last stop: %s" % b["stop"]
 
 
+# ---- standing limits: readings and models -----------------------------------------------
+
+
+def parse_models(v):
+    """-> ({seat: model}, None) for `supervisor <m>; judgment <m>; fallback <m>`, else (None, why)."""
+    out = {}
+    for part in [x.strip() for x in v.split(";") if x.strip()]:
+        m = re.fullmatch(r"(%s) (%s)" % ("|".join(MODEL_SEATS), "|".join(MODEL_NAMES)), part)
+        if not m:
+            return None, ("%r is not '<seat> <model>' with seat %s and model %s" % (
+                part, "|".join(MODEL_SEATS), "|".join(MODEL_NAMES)))
+        if m.group(1) in out:
+            return None, "%s appears twice" % m.group(1)
+        out[m.group(1)] = m.group(2)
+    if set(out) != set(MODEL_SEATS):
+        return None, "must name all of supervisor, judgment and fallback, as 'supervisor <m>; judgment <m>; fallback <m>'"
+    if out["fallback"] == "fable":
+        return None, "fallback must not be fable (it replaces fable at the Fable cap)"
+    return out, None
+
+
+def config_values():
+    """The Stu config's values for this repo, or {} when there is none or it cannot be read."""
+    sys.path.insert(0, HERE)
+    import stu_env
+    try:
+        return stu_env.resolve(require_config=True)
+    except Exception:
+        return {}
+
+
+def quota_command():
+    """The command that prints the week's usage, or "". STU_FLEET_QUOTA_COMMAND (tests only)
+    replaces the config's `quota_command`."""
+    override = os.environ.get("STU_FLEET_QUOTA_COMMAND")
+    if override is not None:
+        return override.strip()
+    return (config_values().get("QUOTA_COMMAND") or "").strip()
+
+
+def read_quota(cmd):
+    """-> ({"seven_day": pct, "seven_day_fable": pct}, None), or (None, why) when the command
+    fails, times out or prints no `seven_day:` line."""
+    try:
+        p = subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=60)
+    except subprocess.TimeoutExpired:
+        return None, "quota command timed out"
+    except OSError as e:
+        return None, "quota command cannot run: %s" % e
+    if p.returncode != 0:
+        return None, "quota command exited %d" % p.returncode
+    got = {}
+    for key in ("seven_day", "seven_day_fable"):
+        m = re.search(r"^\s*%s:\s*(\d+(?:\.\d+)?)%%" % key, p.stdout, re.M)
+        if m:
+            got[key] = float(m.group(1))
+    if "seven_day" not in got:
+        return None, "quota command printed no seven_day line"
+    return got, None
+
+
+def free_gb(program):
+    """Free gigabytes on the volume holding the run home (STU_FLEET_FREE_GB, tests only, replaces
+    the reading)."""
+    override = os.environ.get("STU_FLEET_FREE_GB")
+    if override is not None:
+        return float(override)
+    path = config_values().get("RUN_HOME") or os.path.dirname(os.path.abspath(program))
+    while path and not os.path.exists(path) and os.path.dirname(path) != path:
+        path = os.path.dirname(path)
+    try:
+        return shutil.disk_usage(path).free / float(1024 ** 3)
+    except OSError as e:
+        raise Fail(EXIT_ERROR, "cannot read free disk space at %s: %s" % (path, e))
+
+
+def header_number(prog, key):
+    v = prog["header"].get(key, ("none",))[0]
+    return None if v == "none" else int(v.rstrip("%G"))
+
+
+def take_readings(prog, program):
+    """One reading of each standing limit the program sets, appended to <program>.limits.log.
+    -> {"quota", "fable", "free": number or None, "err": why the quota reading failed or None,
+    "ok": True when a quota reading succeeded}. A failed quota reading is not an exception."""
+    r = {"quota": None, "fable": None, "free": None, "err": None, "ok": False}
+    parts = []
+    if header_number(prog, "Quota cap") is not None or header_number(prog, "Fable cap") is not None:
+        got, why = read_quota(quota_command())
+        if got is None:
+            r["err"] = why
+            parts.append("quota-failed %s" % why)
+        else:
+            r["ok"] = True
+            r["quota"], r["fable"] = got["seven_day"], got.get("seven_day_fable")
+            parts.append("seven_day=%g%%" % r["quota"])
+            if r["fable"] is not None:
+                parts.append("seven_day_fable=%g%%" % r["fable"])
+            if header_number(prog, "Fable cap") is not None and r["fable"] is None:
+                r["err"] = "quota command printed no seven_day_fable line"
+                parts.append("quota-failed %s" % r["err"])
+    if header_number(prog, "Disk floor") is not None:
+        r["free"] = free_gb(program)
+        parts.append("disk_free=%.1fG" % r["free"])
+    if parts:
+        try:
+            with open(program + ".limits.log", "a") as fh:
+                fh.write("%s %s\n" % (stamp(), " ".join(parts)))
+        except OSError:
+            pass  # the log is a record, never a gate
+    return r
+
+
 # ---- limits and the next policy ---------------------------------------------------------
 
 
-def limits(prog, board, fleet):
+def limits(prog, board, fleet, readings=None):
     """The one evaluation of the program's limits. -> dict of
-    cycle (used, limit or None, spent), judgment (same), stop (text or None, passed)."""
+    cycle (used, limit or None, spent), judgment (same), stop (text or None, passed), quota,
+    fable (reading or None, cap or None, reached), disk (free or None, floor or None, below),
+    qerr (why a quota reading failed, or None) and models (the seats' effective models, or None).
+    `readings` is take_readings' result; without it no standing limit is reached."""
+    rd = readings or {}
     h = {k: v[0] for k, v in prog["header"].items()}
     used = sum(b["cycles"] for b in board)
     raw = h.get("Cycle budget")
@@ -1304,9 +1454,43 @@ def limits(prog, board, fleet):
         stop = None
     passed = bool(stop) and now_epoch() >= datetime.fromisoformat(
         stop.replace("Z", "+00:00")).timestamp()
-    return {"cycle": (used, limit, limit is not None and used >= limit),
-            "judgment": (fleet["judgment"], jlimit, jlimit is not None and fleet["judgment"] >= jlimit),
-            "stop": (stop, passed)}
+    def at(reading, cap, below=False):
+        return (reading, cap, reading is not None and cap is not None and (
+            reading < cap if below else reading >= cap))
+    out = {"cycle": (used, limit, limit is not None and used >= limit),
+           "judgment": (fleet["judgment"], jlimit, jlimit is not None and fleet["judgment"] >= jlimit),
+           "stop": (stop, passed),
+           "quota": at(rd.get("quota"), header_number(prog, "Quota cap")),
+           "fable": at(rd.get("fable"), header_number(prog, "Fable cap")),
+           "disk": at(rd.get("free"), header_number(prog, "Disk floor"), below=True),
+           "qerr": rd.get("err"), "models": None}
+    if "Models" in prog["header"]:
+        models, _ = parse_models(prog["header"]["Models"][0])
+        if models:
+            if out["fable"][2]:
+                models = dict(models, **{k: models["fallback"] for k, v in models.items() if v == "fable"})
+            out["models"] = models
+    return out
+
+
+def fmt_num(x):
+    return "%g" % round(x, 1)
+
+
+def standing_holds(lim):
+    """The reasons no new work starts: quota at its cap, disk below its floor."""
+    out = []
+    q, qcap, reached = lim["quota"]
+    if reached:
+        out.append("quota %s%% at cap %s%%" % (fmt_num(q), qcap))
+    free, floor, below = lim["disk"]
+    if below:
+        out.append("disk %sG below floor %sG" % (fmt_num(free), floor))
+    return out
+
+
+def model_suffix(lim, seat):
+    return " | model: %s" % lim["models"][seat] if lim["models"] else ""
 
 
 def limit_text(lim):
@@ -1355,6 +1539,8 @@ def decide(prog, board, cap, lim):
                 out.append((slug, "wait", "lane cap %d/%d" % (live, cap)))
             elif limit_text(lim):
                 out.append((slug, "owner", limit_text(lim)))
+            elif standing_holds(lim):
+                out.append((slug, "wait", standing_holds(lim)[0]))
             else:
                 out.append((slug, word, b["stop"] if word == "relaunch" else ""))
                 live += r["lanes"]
@@ -1403,8 +1589,10 @@ def decide_jobs(prog, lim):
                 out.append("owner job %s \u2014 judgment jobs spent %s" % (slug, fmt_limit(lim["judgment"])))
             elif lim["stop"][1]:
                 out.append("owner job %s \u2014 stop at %s passed" % (slug, lim["stop"][0]))
+            elif standing_holds(lim):
+                out.append("wait job %s \u2014 %s" % (slug, standing_holds(lim)[0]))
             else:
-                out.append("judge %s" % slug)
+                out.append("judge %s%s" % (slug, model_suffix(lim, "judgment")))
         elif st == "owner":
             out.append("owner job %s \u2014 %s" % (slug, j["stop"]))
         elif st == "verdict":
@@ -1435,6 +1623,17 @@ def new_notices(lim, seen):
                 out.append((nid, "notice: %s %d%% (%d/%d)" % (name, pct, used, limit)))
     if lim["stop"][1] and "stop-at" not in seen:
         out.append(("stop-at", "notice: stop-at passed (%s)" % lim["stop"][0]))
+    q, qcap, _ = lim["quota"]
+    if q is not None and qcap is not None and q * 100 >= 80 * qcap and "quota-80" not in seen:
+        out.append(("quota-80", "notice: quota 80%% of cap (%s%% of %s%%)" % (fmt_num(q), qcap)))
+    f, fcap, freached = lim["fable"]
+    if freached and "fable-cap" not in seen:
+        fb = "; fable seats use %s" % lim["models"]["fallback"] if lim["models"] else ""
+        out.append(("fable-cap", "notice: fable cap reached (%s%% of %s%%)%s" % (
+            fmt_num(f), fcap, fb)))
+    if lim["qerr"] and "quota-failed" not in seen:
+        out.append(("quota-failed", "notice: quota reading failed (%s); not enforcing the cap "
+                                    "until a reading succeeds" % lim["qerr"]))
     return out
 
 
@@ -1455,6 +1654,10 @@ def cmd_program(sub, a):
     print("judgment-jobs: %s" % h.get("Judgment jobs", "none"))
     print("stop-at: %s" % h.get("Stop at", "none"))
     print("merge-lock: %s" % h.get("Merge lock", "on"))
+    print("quota-cap: %s" % h.get("Quota cap", "none"))
+    print("fable-cap: %s" % h.get("Fable cap", "none"))
+    print("models: %s" % h.get("Models", "inherit"))
+    print("disk-floor: %s" % h.get("Disk floor", "none"))
     for r in prog["runs"]:
         if r["obj_problem"]:
             print("run %s: objective %s (fed by %s)%s" % (
@@ -1616,27 +1819,74 @@ def board_set_budget(a):
         if raw != "none" and int(raw) < used:
             return refuse(EXIT_BOARD, "fleet-board: the fleet has used %d cycles; a budget of %s "
                           "is below that; nothing changed" % (used, raw))
-        lines = list(prog["lines"])
         old = prog["header"].get("Cycle budget")
-        if old:
-            at = old[1] - 1
-            end = re.search(r"\r?\n?$", lines[at]).group(0)
-            lines[at] = "Cycle budget: %s%s" % (raw, end)
-        else:
-            at = max(n for _, n in prog["header"].values())  # after the last header line
-            end = re.search(r"\r?\n?$", lines[at - 1]).group(0) or "\n"
-            if not lines[at - 1].endswith("\n"):
-                lines[at - 1] += end
-            lines.insert(at, "Cycle budget: %s%s" % (raw, end))
-        text = "".join(lines)
-        again = parse_program(text)
-        if again["problems"]:
-            for p in again["problems"]:
-                print(p)
-            print("BLOCKED")
-            return EXIT_INVALID
-        atomic_write(a["program"], text, prefix=".fleet-program-")
+        rc = put_header(a["program"], prog, "Cycle budget", raw)
+        if rc:
+            return rc
         print("fleet-board: cycle budget %s -> %s" % (old[0] if old else "sum-of-caps", raw))
+        return 0
+
+
+def put_header(path, prog, key, value):
+    """Rewrite (or add after the last header line) `key: value` in the program file, re-run the
+    program check on the result and write it only if it passes. -> 0, or EXIT_INVALID with the
+    problems printed and the file unchanged. The caller holds the program lock."""
+    lines = list(prog["lines"])
+    old = prog["header"].get(key)
+    if old:
+        at = old[1] - 1
+        end = re.search(r"\r?\n?$", lines[at]).group(0)
+        lines[at] = "%s: %s%s" % (key, value, end)
+    else:
+        at = max(n for _, n in prog["header"].values())  # after the last header line
+        end = re.search(r"\r?\n?$", lines[at - 1]).group(0) or "\n"
+        if not lines[at - 1].endswith("\n"):
+            lines[at - 1] += end
+        lines.insert(at, "%s: %s%s" % (key, value, end))
+    text = "".join(lines)
+    again = parse_program(text)
+    if again["problems"]:
+        for p in again["problems"]:
+            print(p)
+        print("BLOCKED")
+        return EXIT_INVALID
+    atomic_write(path, text, prefix=".fleet-program-")
+    return 0
+
+
+LIMIT_FLAGS = (("quota", "Quota cap", PCT_RE, "a whole percent like 88% or none"),
+               ("fable", "Fable cap", PCT_RE, "a whole percent like 100% or none"),
+               ("disk", "Disk floor", DISK_RE, "whole gigabytes like 100G or none"),
+               ("models", "Models", None, "'supervisor <m>; judgment <m>; fallback <m>'"))
+
+
+def board_set_limit(a):
+    """board set-limit: rewrite (or add) each standing-limit header named, under the program lock,
+    re-running the program check on the result (refused 1, file unchanged, if it fails)."""
+    given = [f for f in LIMIT_FLAGS if f[0] in a]
+    if not given:
+        raise Fail(EXIT_USAGE, "set-limit needs one of --quota, --fable, --models, --disk")
+    new = {}
+    for flag, key, rx, shape in given:
+        v = a[flag].strip()
+        if rx and v != "none" and re.fullmatch(r"[0-9]+", v):
+            v += "G" if flag == "disk" else "%"  # `88` means 88%, `100` means 100G
+        if (v != "none" or flag == "models") and not (re.fullmatch(rx, v) if rx else parse_models(v)[0]):
+            raise Fail(EXIT_USAGE, "--%s must be %s" % (flag, shape))
+        new[key] = v
+    with ProgramLocked(a["program"]) as st:
+        prog = st.prog
+        rc = need_valid(prog)
+        if rc:
+            return rc
+        before = {k: (prog["header"].get(k) or ("none",))[0] for k in new}
+        for key, v in new.items():
+            rc = put_header(a["program"], prog, key, v)
+            if rc:
+                return rc
+            prog = load_program(a["program"])
+        for key, v in new.items():
+            print("fleet-board: %s %s -> %s" % (key.lower(), before[key], v))
         return 0
 
 
@@ -1663,6 +1913,8 @@ def cmd_board(sub, a):
         return cmd_job(sub, a)
     if sub == "set-budget":
         return board_set_budget(a)
+    if sub == "set-limit":
+        return board_set_limit(a)
     need(a, "run")
     if sub == "set-cap":
         return board_set_cap(a)
@@ -1697,7 +1949,8 @@ def cmd_board(sub, a):
                 return refuse(EXIT_BOARD, "fleet-board: %s is %s, not relaunch" % (
                     run["slug"], b["state"]))
             bmap = {x["slug"]: x for x in board}
-            decided, _ = decide(prog, bmap, lane_cap(prog), limits(prog, board, prog["fleet"]))
+            decided, _ = decide(prog, bmap, lane_cap(prog), limits(
+                prog, board, prog["fleet"], take_readings(prog, a["program"])))
             slug, word, text = [d for d in decided if d[0] == run["slug"]][0]
             if word != "relaunch":
                 return refuse(EXIT_BOARD, "fleet-board: policy says %s for %s now, not relaunch" % (
@@ -2022,11 +2275,13 @@ def cmd_job(sub, a):
             if job_paused(jobs):
                 return refuse(EXIT_BOARD, "fleet-board: judgment jobs are paused on a usage limit; "
                                           "board requeue --job lifts it")
-            lim = limits(prog, board, prog["fleet"])
+            lim = limits(prog, board, prog["fleet"], take_readings(prog, a["program"]))
             if lim["judgment"][2]:
                 return refuse(EXIT_BOARD, "fleet-board: judgment jobs spent %s" % fmt_limit(lim["judgment"]))
             if lim["stop"][1]:
                 return refuse(EXIT_BOARD, "fleet-board: stop at %s passed" % lim["stop"][0])
+            if standing_holds(lim):
+                return refuse(EXIT_BOARD, "fleet-board: %s; no new judgment work" % standing_holds(lim)[0])
             job["state"], job["stop"] = "live", "none"
             job["dispatches"] += 1
             prog["fleet"]["judgment"] += 1
@@ -2426,26 +2681,38 @@ def cmd_next(sub, a):
                     lines.append("lock: released %s (%s)" % (ref(lock), why))
         hold = st.doc["hold"]
     board = effective_board(prog)
-    lim = limits(prog, board, prog["fleet"])
-    if new_notices(lim, prog["fleet"]["notices"]):
+    readings = take_readings(prog, a["program"])
+    lim = limits(prog, board, prog["fleet"], readings)
+    # a quota reading that succeeds re-arms the failure notice
+    rearm = readings["ok"] and not readings["err"] and "quota-failed" in prog["fleet"]["notices"]
+    if new_notices(lim, prog["fleet"]["notices"]) or rearm:
         with ProgramLocked(a["program"]) as pl:  # each notice prints once, ever: record it first
             prog = pl.prog
             board = effective_board(prog)
-            lim = limits(prog, board, prog["fleet"])
+            lim = limits(prog, board, prog["fleet"], readings)
             fresh = new_notices(lim, prog["fleet"]["notices"])
-            if fresh:
+            if rearm:
+                prog["fleet"]["notices"] = [n for n in prog["fleet"]["notices"] if n != "quota-failed"]
+            if fresh or rearm:
                 prog["fleet"]["notices"] += [nid for nid, _ in fresh]
                 pl.write(board)
     else:
         fresh = []
     decided, shown_live = decide(prog, {b["slug"]: b for b in board}, cap, lim)
-    lines += [decision_line(*d) for d in decided]
+    lines += [decision_line(*d) + (model_suffix(lim, "supervisor") if d[1] in ("start", "relaunch") else "")
+              for d in decided]
     lines += decide_jobs(prog, lim)
+    lines += ["owner fleet \u2014 %s" % h for h in standing_holds(lim)]
     lines += [text for _, text in fresh]
     lines.append("hold: set \u2014 %s" % hold["reason"] if hold else "hold: clear")
     lines.append("lanes: %d/%d" % (shown_live, cap))
     lines.append("budget: %s" % fmt_limit(lim["cycle"]))
     lines.append("judgment-jobs: %s" % fmt_limit(lim["judgment"]))
+    for key, label, unit in (("quota", "quota", "%"), ("fable", "fable", "%"), ("disk", "disk", "G")):
+        reading, cap_, _ = lim[key]
+        if cap_ is not None:
+            lines.append("%s: %s/%s%s" % (label, "unread" if reading is None else fmt_num(reading) + unit,
+                                           cap_, unit))
     print("\n".join(lines))
     return code
 
@@ -2595,6 +2862,7 @@ PROGRAM_SPEC = {
     ("board", "settled"): (("run", "return"), ()),
     ("board", "set-cap"): (("run", "cap"), ()),
     ("board", "set-budget"): (("budget",), ()),
+    ("board", "set-limit"): (("quota", "fable", "models", "disk"), ()),
     ("brief", None): ((), ()),
     ("answer", None): (("line",), ()),
     ("spend", None): ((), ()),
@@ -2602,7 +2870,7 @@ PROGRAM_SPEC = {
     ("next", None): ((), ()),
 }
 USAGE = ("usage: stu-fleet hold set|clear|status | lock take|release|status|arm|merge-at [flags] | "
-         "program check P | board show|launch|record|requeue|idle|relaunch|judgment|judged|verdict|draft|settled|set-cap|set-budget P [flags] | spend P | actuals P | next P | "
+         "program check P | board show|launch|record|requeue|idle|relaunch|judgment|judged|verdict|draft|settled|set-cap|set-budget|set-limit P [flags] | spend P | actuals P | next P | "
          "brief P | answer P --line TEXT")
 
 

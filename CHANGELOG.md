@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.26
+
+- Fleet standing limits. A fleet program takes four optional headers: `Quota cap:` and `Fable cap:`
+  (percent of the week's usage), `Models:` (`supervisor`, `judgment` and `fallback` models) and
+  `Disk floor:`. `stu-fleet next`, `board relaunch` and `board judgment` apply them at every start,
+  relaunch and judgment dispatch, so the owner says a rule once instead of restating it. At the quota
+  cap or below the disk floor, new work is held (live supervisors finish); at the Fable cap `fable`
+  seats use the fallback model; a failed quota reading carries on with one notice. `next` prints the
+  model on every start, relaunch and judge line. `stu-fleet board set-limit` changes a header. The
+  quota is read by the new `quota_command` Stu config key, and each reading is logged to
+  `<program>.limits.log`.
+
 ## 0.2.25
 
 - Fix: a merge gate could label or merge a PR under a merge hold, even with the merge lock on, when
