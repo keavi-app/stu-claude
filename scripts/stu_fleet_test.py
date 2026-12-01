@@ -2437,19 +2437,31 @@ def test_set_limit():
 def test_free_gb_without_a_config():
     d = tempfile.mkdtemp()
     subprocess.run(["git", "init", "-q", d], check=True)
-    cwd, saved = os.getcwd(), os.environ.pop("STU_FLEET_FREE_GB", None)
+    home = tempfile.mkdtemp()  # never the real ~/.stu
+    keys = ("STU_FLEET_FREE_GB", "STU_CONFIG", "HOME")
+    cwd, saved = os.getcwd(), {k: os.environ.pop(k, None) for k in keys}
+    os.environ["HOME"] = home
+    seen = []
+    real = shutil.disk_usage
     try:
         os.chdir(d)
+        stu_fleet.shutil.disk_usage = lambda p: (seen.append(p), real(p))[1]
         try:
             got = stu_fleet.free_gb(os.path.join(d, "program.md"))
         except stu_fleet.Fail as e:
             got = "Fail: %s" % e
-        check("a disk floor reads the default run home when there is no Stu config", isinstance(got, float), True)
+        check("a disk floor reads the default run home when there is no Stu config",
+              (isinstance(got, float), bool(seen) and os.path.realpath(seen[0]).startswith(os.path.realpath(home))), (True, True))
     finally:
+        stu_fleet.shutil.disk_usage = real
         os.chdir(cwd)
-        if saved is not None:
-            os.environ["STU_FLEET_FREE_GB"] = saved
+        for k, v in saved.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
         shutil.rmtree(d, ignore_errors=True)
+        shutil.rmtree(home, ignore_errors=True)
 
 
 def test_set_limit_undo_on_error():
