@@ -2426,6 +2426,10 @@ def test_set_limit():
     rc, out, err = lfleet("board", "set-limit", PROG, "--fable", "100%", "--models", "supervisor opus; judgment fable; fallback sonnet")
     check("set-limit sets a Fable cap and its Models line in one call", (rc, sorted(l for l in open(PROG).read().splitlines()
           if l.startswith(("Fable cap:", "Models:")))), (0, ["Fable cap: 100%", "Models: supervisor opus; judgment fable; fallback sonnet"]))
+    program(runs, header=HEADER)
+    frozen = open(PROG, "rb").read()
+    rc, out, err = lfleet("board", "set-limit", PROG, "--models", "supervisor opus; judgment fable; fallback sonnet", "--fable", "100%", cmd="")
+    check("a refused Fable cap undoes the Models line set in the same call", (rc, open(PROG, "rb").read() == frozen), (1, True))
     check("set-limit takes no --run", lfleet("board", "set-limit", PROG, "--run", "alpha", "--disk", "9G")[0], 2)
 
 

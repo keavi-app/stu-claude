@@ -1892,9 +1892,14 @@ def board_set_limit(a):
         if rc:
             return rc
         before = {k: (prog["header"].get(k) or ("none",))[0] for k in new}
+        with open(a["program"], "rb") as f:
+            original = f.read()
         for key, v in new.items():
             rc = put_header(a["program"], prog, key, v)
             if rc:
+                # all or nothing: an earlier header in this call is undone too
+                with open(a["program"], "wb") as f:
+                    f.write(original)
                 return rc
             prog = load_program(a["program"])
         for key, v in new.items():
