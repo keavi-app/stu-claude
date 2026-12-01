@@ -2693,6 +2693,19 @@ def test_quiet_report_fixes():
         "Limits: quota is at its cap (90% of 88%), so nothing new starts."])
     quota(10)
     rep_l()
+    # a recorded hold that clears before the next --sent is dropped from the reported set
+    quota(90)
+    rep_l("--sent", batch_id(rep_l()[1]))
+    tk = write(os.path.join(PDIR, "lk.txt"), "x\n")
+    lfleet("ask", "add", PROG, "--key", "lk", "--title", "Q", "--file", tk)
+    out = rep_l()[1]
+    quota(10)
+    rep_l("--sent", batch_id(out))
+    check("a cleared hold is dropped from the reported set at --sent", json.load(open(PROG + ".report.json"))["limits"], [])
+    quota(90)
+    check("and is reported again on return", any(x.startswith("Limits:") for x in rep_l()[1]), True)
+    quota(10)
+    rep_l()
     # a notice the fleet line already holds (crash between the notice write and the sidecar save)
     # still replays from the pending batch
     quota(90)
