@@ -171,7 +171,7 @@ owner asks.
   limit, or jobs paused by one limit, are one ask) and from `ask add`, which the coordinator runs
   first whenever something needs the owner that the board does not list: a refusal, a `BLOCKED`
   return, a reply it cannot map to one question. The first ask is shown in full, the rest by title,
-  and a reply that names `Q<n>` with `accept`, `reverse` or `talk about` is `BLOCKED` by `answer`.
+  `ask add --key verdict:<slug>` or `--key brief:<slug>` attaches text to the board's own ask (same number), and a reply that holds a `Q<n>` token is `BLOCKED` by `answer`.
   `1`, `2` inside a brief stay that run's own item numbers.
 - **Sent means emitted.** `report` ends with `batch: <id>`; the coordinator sends the text, then
   `report --sent <id>` confirms exactly that batch and writes its limit notices to the fleet line. A

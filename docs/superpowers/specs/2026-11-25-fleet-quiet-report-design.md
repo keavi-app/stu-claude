@@ -1,7 +1,7 @@
 # Fleet: quiet report
 
-Status: approved by the owner 2026-11-25, with all three recommendations below. Nothing is built. Before
-building: check on a live display that text sent just before a tool call is shown.
+Status: approved by the owner 2026-11-25, with all three recommendations below. Built in 0.2.27. Still open: check on a live
+display that text sent just before a tool call is shown.
 
 ## Intent
 

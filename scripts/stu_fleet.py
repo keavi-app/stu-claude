@@ -2855,9 +2855,9 @@ def cmd_answer(sub, a):
         answers[slug] = text
         b, d = by_slug[slug]
         n = int(d["rulings_n"])
-        for kind, num in re.findall(r"\b(accept|reverse|talk about)\b\s+Q(\d+)", text, re.I):
-            problems.append("%s: %s Q%s names an ask, not a ruling; use the ruling's own number "
-                            "inside the brief (1..%d)" % (slug, kind, num, n))
+        for num in dict.fromkeys(re.findall(r"\bQ(\d+)\b", text, re.I)):
+            problems.append("%s: Q%s names an ask, not a ruling; use the ruling's own number "
+                            "inside the brief (1..%d)" % (slug, num, n))
         for kind, nums in re.findall(r"\b(accept|reverse|talk about)\b\s+(\d+(?:\s*,\s*\d+)*)", text):
             for num in re.findall(r"\d+", nums):
                 k = int(num)
@@ -2887,7 +2887,7 @@ def cmd_answer(sub, a):
 # asks and their numbers, and one pending batch; every write is atomic and under the program lock.
 
 REPORT_KEYS = {"version": int, "last_n": int, "runs": list, "confirmed": list, "asks": dict,
-               "added": dict, "limits": list, "note": bool, "pending": (dict, type(None))}
+               "added": dict, "attached": dict, "limits": list, "note": bool, "pending": (dict, type(None))}
 PUSH_LIMITS = ("cycle-100", "judgment-100", "stop-at", "hold-quota", "hold-disk")
 REPEAT_HEAD = "May repeat an earlier message."
 BASELINE_NOTE = "Earlier results were taken as the starting point; only new ones are listed."
@@ -2900,7 +2900,7 @@ def report_path(program):
 
 def report_empty():
     return {"version": 1, "last_n": 0, "runs": [], "confirmed": [], "asks": {}, "added": {},
-            "limits": [], "note": False, "pending": None}
+            "attached": {}, "limits": [], "note": False, "pending": None}
 
 
 def report_load(program):
@@ -3098,6 +3098,11 @@ def report_asks(doc, prog, board, lim, hold_briefs):
     for key in [k for k in doc["asks"] if k not in live]:
         del doc["asks"][key]
     for x in open_asks:
+        m = re.fullmatch(r"(verdict|brief):(.+)#(\d+)", x["key"])
+        att = doc["attached"].get("%s:%s" % (m.group(1), m.group(2))) if m else None
+        if att and att.get("n") == int(m.group(3)):  # text attached to this very ask, not an earlier round
+            x["lines"] = x["lines"] + att["text"].splitlines()
+    for x in open_asks:
         ent = doc["asks"].get(x["key"])
         if ent is None:
             doc["last_n"] += 1
@@ -3133,10 +3138,16 @@ def cmd_report(sub, a):
     if rc:
         return rc
     if "open" in a:
-        doc = report_load(program)
-        board = effective_board(prog)
-        lim = limits(prog, board, prog["fleet"])
-        asks = report_asks(doc, prog, board, lim, False)
+        with ProgramLocked(program) as pl:  # a number shown is a number kept: save before printing
+            prog = pl.prog
+            rc = need_valid(prog)
+            if rc:
+                return rc
+            doc = report_load(program)
+            board = effective_board(prog)
+            lim = limits(prog, board, prog["fleet"])
+            asks = report_asks(doc, prog, board, lim, False)
+            report_save(program, doc)
         if not asks:
             print("Open for you: none")
             return 0
@@ -3190,11 +3201,18 @@ def cmd_report(sub, a):
         doc["limits"] = [k for k in doc["limits"] if k in {k2 for k2, _ in now_true}]
         notices = new_notices(lim, prog["fleet"]["notices"])
         phrases = list(notices) + [(k, t) for k, t in now_true if k not in doc["limits"]]
+        old = doc["pending"] or {}
+        have = {k for k, _ in phrases}
+        # an unconfirmed batch is replayed until --sent, even after its condition has cleared
+        carried = [(k, old["texts"][k]) for k in old.get("notices", []) + old.get("limits", [])
+                   if k not in have and k in old.get("texts", {})]
+        notice_keys = {k for k, _ in notices} | set(old.get("notices", []))
+        phrases = carried + phrases
         asks = report_asks(doc, prog, board, lim, "hold-briefs" in a)
         new_ask = any(x["ent"]["seen"] is None for x in asks)
         changed = any(x["ent"]["seen"] not in (None, x["hash"]) for x in asks)
         first_unshown = bool(asks) and asks[0]["ent"]["full"] != asks[0]["hash"]
-        if not (items or phrases or new_ask or changed or first_unshown):
+        if not (items or phrases or new_ask or changed or first_unshown or doc["note"]):
             doc["pending"] = None
             report_save(program, doc)
             print("report: nothing")
@@ -3227,8 +3245,9 @@ def cmd_report(sub, a):
                 listed[x["key"]] = {"hash": x["hash"], "full": i == 0}
         push = new_ask or any(k in PUSH_LIMITS for k, _ in phrases)
         pend = {"items": [k for _, k, _ in items],
-                "notices": [k for k, _ in notices],
-                "limits": [k for k, _ in phrases if k not in {n for n, _ in notices}],
+                "notices": [k for k, _ in phrases if k in notice_keys],
+                "limits": [k for k, _ in phrases if k not in notice_keys],
+                "texts": {k: t for k, t in phrases},
                 "asks": listed, "note": doc["note"]}
         pend["id"] = hashlib.sha1(json.dumps([lines, pend], sort_keys=True).encode("utf-8")).hexdigest()[:12]
         doc["pending"] = pend
@@ -3258,9 +3277,9 @@ def report_sent(a):
         if not pend or pend["id"] != a["sent"]:
             return refuse(EXIT_BOARD, "fleet-board: %s is not the pending batch (%s); nothing changed" % (
                 a["sent"], pend["id"] if pend else "none pending"))
-        if pend["notices"]:
-            prog["fleet"]["notices"] += [n for n in pend["notices"] if n not in prog["fleet"]["notices"]]
-            pl.write(effective_board(prog))
+        # the sidecar is saved first: a crash after it can only re-announce a notice, and a crash
+        # before it leaves the batch pending, so no crash counts a notice as delivered unsent
+        fresh = [n for n in pend["notices"] if n not in prog["fleet"]["notices"]]
         doc["confirmed"] = sorted(set(doc["confirmed"]) | set(pend["items"]))
         doc["limits"] = doc["limits"] + [k for k in pend["limits"] if k not in doc["limits"]]
         for key, v in pend["asks"].items():
@@ -3273,6 +3292,9 @@ def report_sent(a):
             doc["note"] = False
         doc["pending"] = None
         report_save(program, doc)
+        if fresh:
+            prog["fleet"]["notices"] += fresh
+            pl.write(effective_board(prog))
     print("sent %s" % a["sent"])
     return 0
 
@@ -3291,8 +3313,8 @@ def report_seed(program, run, state):
             run["slug"], facts, state)})
         doc["runs"].append(run["slug"])
         report_save(program, doc)
-    except (Fail, OSError):
-        pass
+    except (Fail, OSError, TypeError, ValueError, KeyError, AttributeError):
+        pass  # the launch must not abort over the report state
 
 
 def cmd_ask(sub, a):
@@ -3302,6 +3324,24 @@ def cmd_ask(sub, a):
         if rc:
             return rc
         doc = report_load(program)
+        if sub == "add" and re.match(r"(verdict|brief):", a.get("key", "")):
+            need(a, "key", "file")
+            if "title" in a:
+                raise Fail(EXIT_USAGE, "a verdict: or brief: key attaches text to the board's own ask; "
+                                       "it takes no --title")
+            kind, _, slug = a["key"].partition(":")
+            board = effective_board(pl.prog)
+            derived, _ = derive_asks(pl.prog, board, limits(pl.prog, board, pl.prog["fleet"]), False)
+            hit = [x["key"] for x in derived if x["key"].startswith("%s:%s#" % (kind, slug))]
+            if not hit:
+                return refuse(EXIT_BOARD, "fleet-board: the board has no open %s ask for %s; nothing "
+                                          "to attach to" % (kind, slug))
+            text = read_text(a["file"], "ask text").rstrip("\n")
+            verb = "updated" if a["key"] in doc["attached"] else "attached"
+            doc["attached"][a["key"]] = {"n": int(hit[0].rsplit("#", 1)[1]), "text": text}
+            report_save(program, doc)
+            print("ask %s %s" % (a["key"], verb))
+            return 0
         if sub == "add":
             need(a, "key", "title", "file")
             if not re.fullmatch(ASK_KEY_RE, a["key"]):
@@ -3374,7 +3414,7 @@ PROGRAM_SPEC = {
 USAGE = ("usage: stu-fleet hold set|clear|status | lock take|release|status|arm|merge-at [flags] | "
          "program check P | board show|launch|record|requeue|idle|relaunch|judgment|judged|verdict|draft|settled|set-cap|set-budget|set-limit P [flags] | spend P | actuals P | next P | "
          "brief P | answer P --line TEXT | report P [--open] [--hold-briefs] [--sent ID] | "
-         "ask add P --key K --title T --file F | ask close P --id Q<n>")
+         "ask add P --key K [--title T] --file F | ask close P --id Q<n>")
 
 
 def parse(argv):

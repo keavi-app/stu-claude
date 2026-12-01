@@ -2547,8 +2547,11 @@ def test_quiet_report():
     rep("--sent", batch_id(out))
     # done is an item
     program([("alpha", o, "none", "none")], tail="\n## Fleet board\n" + brd("alpha", "done", c=1, l=1) + "\n")
-    rep()
-    check("an unknown run that is done baselines silently", rep()[1], ["report: nothing"])
+    out = rep()[1]
+    check("an unknown run that is done baselines: the note alone is the report", out[:-1], [
+        "Earlier results were taken as the starting point; only new ones are listed."])
+    rep("--sent", batch_id(out))
+    check("the baseline note is cleared by --sent", rep()[1], ["report: nothing"])
     # asks: numbering is permanent, only the first ask is in full
     program([("alpha", o, "none", "none")], tail="\n## Fleet board\n" + brd("alpha", "live", c=1, l=1) + "\n")
     txt = write(os.path.join(PDIR, "ask1.txt"), "line one\nline two\n")
@@ -2663,6 +2666,83 @@ def test_quiet_report_asks():
     check("an owner run line is an ask", [x for x in rep("--open")[1] if x.startswith("Q")][:1], ["Q1. alpha stopped: two launches closed no unit"])
 
 
+def test_quiet_report_fixes():
+    o = objective("qf", scoreboard=SBQ)
+    # --open numbers are saved before they are shown: the asks keep their numbers and close
+    program([("alpha", o, "none", "none")], tail="\n## Fleet board\n" + brd("alpha", "live", c=1, l=1) + "\n")
+    t1 = write(os.path.join(PDIR, "f1.txt"), "one\n")
+    pfleet("ask", "add", PROG, "--key", "k1", "--title", "First", "--file", t1)
+    check("--open shows the number", rep("--open")[1], ["Open for you:", "Q1. First"])
+    check("a number shown by --open is saved", json.load(open(PROG + ".report.json"))["asks"]["added:k1"]["n"], 1)
+    check("and its ask closes by that number", pfleet("ask", "close", PROG, "--id", "Q1")[1], ["ask Q1 closed"])
+    # an unconfirmed batch survives its condition clearing, and is replayed until --sent
+    a3 = objective("qf2")
+    program([("alpha", a3, "none", "none")], header=HEADER + "Quota cap: 88%\nDisk floor: 100G\n")
+    quota(90)
+    out = rep_l()[1]
+    first = [x for x in out if x.startswith("Limits:")]
+    quota(10)
+    out2 = rep_l()[1]
+    check("a batch not sent is replayed after its condition clears", (out2[0], [x for x in out2 if x.startswith("Limits:")]),
+          ("May repeat an earlier message.", first))
+    rep_l("--sent", batch_id(out2))
+    check("sent clears it", rep_l()[1], ["report: nothing"])
+    # a notice the fleet line already holds (crash between the notice write and the sidecar save)
+    # still replays from the pending batch
+    quota(90)
+    out = rep_l()[1]
+    fleet("hold", "status")
+    doc = json.load(open(PROG + ".report.json"))
+    check("the pending batch keeps the texts of its limits", sorted(doc["pending"]["texts"]), sorted(
+        doc["pending"]["notices"] + doc["pending"]["limits"]))
+    quota(10)
+    # the baseline note is itself a report, cleared by --sent
+    program([("alpha", o, "none", "none")], tail="\n## Fleet board\n" + brd("alpha", "done", c=1, l=1) + "\n")
+    sb_set(o, SBQ.replace("Merged: NONE", "Merged: u1@abcdef1"))
+    out = rep()[1]
+    check("a seeded board's first report is the baseline note", out[:-1], [
+        "Earlier results were taken as the starting point; only new ones are listed."])
+    # a malformed sidecar cannot abort a launch
+    program([("alpha", objective("qf3"), "none", "none")])
+    write(PROG + ".report.json", json.dumps(dict(report_dummy(), confirmed=[1, "a"])))
+    rc, out, err = pfleet("board", "launch", PROG, "--run", "alpha")
+    check("a malformed report sidecar does not abort board launch", rc, 0)
+    # answer refuses any Q<n> anywhere in the reply
+    settle_fixture(name="qfa")
+    rc, out, err = pfleet("answer", PROG, "--line", "accept 1, Q7")
+    check("answer refuses a Q token after a list", (rc, "Q7" in "".join(out)), (1, True))
+    rc, out, err = pfleet("answer", PROG, "--line", "fine, as Q3 said")
+    check("answer refuses a Q token in free words", (rc, "Q3" in "".join(out)), (1, True))
+    # text attaches to the board's own ask, with the same number
+    settle_fixture(name="qfb")
+    check("--open before attaching", rep("--open")[1][:2], ["Open for you:", "Q1. Rulings for alpha"])
+    vt = write(os.path.join(PDIR, "v.txt"), "verdict words here\n")
+    rc, out, err = pfleet("ask", "add", PROG, "--key", "brief:alpha", "--file", vt)
+    check("ask add brief: attaches", (rc, out), (0, ["ask brief:alpha attached"]))
+    out = rep()[1]
+    check("the attached text sits in the same ask, with no second ask", (
+        "verdict words here" in out, [x for x in out if x.startswith("Q")]), (True, ["Q1. Rulings for alpha"]))
+    check("a title with an attach key is refused", pfleet("ask", "add", PROG, "--key", "brief:alpha", "--title", "x", "--file", vt)[0], 2)
+    check("nothing to attach to is refused 13", pfleet("ask", "add", PROG, "--key", "verdict:zz", "--file", vt)[0], 13)
+    # a design verdict
+    rdir = os.path.join(PDIR, "roundf")
+    os.makedirs(rdir, exist_ok=True)
+    a = objective("qfd")
+    program([("alpha", a, "none", "none")], header=HEADER + "Judgment jobs: 2\n",
+            tail="\n## Judgment work\n- d1: design | scope: s | output: " + rdir + " | feeds: none\n")
+    pfleet("board", "judgment", PROG, "--job", "d1")
+    pfleet("board", "judged", PROG, "--job", "d1", "--return", write(os.path.join(PDIR, "dr2.txt"), DESIGN_RET.format(out=rdir)))
+    rc, out, err = pfleet("ask", "add", PROG, "--key", "verdict:d1", "--file", vt)
+    out = rep()[1]
+    check("a design verdict's text rides on its Design choice ask", (
+        rc, [x for x in out if x.startswith("Q")], "verdict words here" in out), (0, ["Q1. Design choice: d1"], True))
+
+
+def report_dummy():
+    return {"version": 1, "last_n": 0, "runs": [], "confirmed": [], "asks": {}, "added": {},
+            "attached": {}, "limits": [], "note": False, "pending": None}
+
+
 for t in (test_no_file_means_no_hold, test_lock_take_basics, test_hold_refuses_take,
           test_hold_returns_holder_and_records_landing, test_release_landed_during_hold,
           test_stale_holder_released_on_the_forge, test_forge_unreachable_refuses,
@@ -2677,7 +2757,7 @@ for t in (test_no_file_means_no_hold, test_lock_take_basics, test_hold_refuses_t
           test_judgment_jobs, test_design_verdict_loop, test_job_grammar,
           test_standing_limits_check, test_quota_cap_and_disk_floor, test_fable_cap_and_models,
           test_free_gb_without_a_config, test_set_limit_undo_on_error,
-          test_quota_reading_fails, test_set_limit, test_quiet_report, test_quiet_report_asks):
+          test_quota_reading_fails, test_set_limit, test_quiet_report, test_quiet_report_asks, test_quiet_report_fixes):
     t()
 
 if FAILURES:

@@ -55,8 +55,9 @@ subdirectory. (The settler's own draft file is written by the settler, not by yo
 Run `stu-fleet next <program path>` and read its **stdout**. It exits 12 with its full output
 when the forge cannot answer for the merge lock's holder; that is not a failure here. Any other
 nonzero exit from `stu-fleet` (1, 2, 3 or 13, from `program`, `board` or `next`) stops the loop:
-show its `REFUSED` or `BLOCKED` lines to the owner as they are and do nothing else until they
-answer. Act on the lines, then run `next` again after every state change.
+put its `REFUSED` or `BLOCKED` lines into an ask (`ask add` first, below), run `report`, and do
+nothing else until the owner answers. Only when `ask` or `report` themselves fail, show those
+lines to the owner raw and nothing else. Act on the lines, then run `next` again after every state change.
 
 **Never send a supervisor a message,** live or finished: a message resumes a finished tree
 beside the new launch, and two supervisors then share one unit list. Apply a limit or
@@ -144,8 +145,10 @@ live agent: stop it (operation 5) and retry.
   Judgment work lines, a BLOCKED seat, a spent limit, the usage-limit pause). `report` lists it
   as an ask. After they fix the scope, run
   `stu-fleet board requeue <program path> --job <slug>`.
-- `verdict job <slug> — <output>`: a designer round waits on the owner. Put its DECISION and
-  options (from the saved return) in the ask text (`ask add`, below), artifacts by path. Their
+- `verdict job <slug> — <output>`: a designer round waits on the owner. `report` already lists it
+  as `Design choice: <slug>`; never add a second ask. Attach its DECISION and options (from the
+  saved return, artifacts by path) to that ask with
+  `stu-fleet ask add <program path> --key verdict:<slug> --file <text file>` (no `--title`). Their
   answer goes through
   `stu-fleet board verdict <program path> --job <slug> --line "<answer verbatim>"`, with `--done`
   when they approve; without it the job queues for the next round.
@@ -190,8 +193,10 @@ live agent: stop it (operation 5) and retry.
   `PRE-ANSWERED:` line per such unit to that run's next `MODE: draft` dispatch. A run whose draft
   is already recorded is not redrafted for it. The coordinator never sends `accept` for the
   verdict: `accept` writes the settler's drafted recommendation, which may differ from the verdict.
-  In the `Open for you` ask, show the verdict's own words (quoted from `VERDICT.md`, unchanged)
-  next to the drafted recommendation, and let the owner answer `accept <n>` or
+  Put the verdict's own words (quoted from `VERDICT.md`, unchanged)
+  next to the drafted recommendation with
+  `stu-fleet ask add <program path> --key brief:<slug> --file <text file>`, which attaches them to
+  that run's `Rulings for <slug>` ask (no second ask), and let the owner answer `accept <n>` or
   `reverse <n> <their words>`:
 
   <!-- dispatch-lines: settler -->
@@ -243,7 +248,9 @@ live agent: stop it (operation 5) and retry.
   refusal or exit 1 or 13 from a `stu-fleet` command, a `BLOCKED` settler or `board draft` or
   `board settled` return, a reply you cannot map to one question, a question you must put), run
   `stu-fleet ask add <program path> --key <key> --title "<one line>" --file <text file>` before
-  any other step, with the text in a file under the return directory. Run `stu-fleet ask close
+  any other step, with the text in a file under the return directory. When the board already
+  lists it (a drafted brief, a design verdict), attach the text instead:
+  `--key brief:<slug>` or `--key verdict:<slug>`, no `--title`; the ask keeps its number. Run `stu-fleet ask close
   <program path> --id Q<n>` when that ask is answered. A reply that says `accept`, `reverse` or
   `talk about` with `Q<n>` is BLOCKED by `answer`: ask which run's item they mean. End each
   reply to the owner with `stu-fleet report <program path> --open`'s list.
