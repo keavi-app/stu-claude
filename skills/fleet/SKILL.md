@@ -91,7 +91,7 @@ live agent: stop it (operation 5) and retry.
 - `start <slug> | model: <m>`, `relaunch <slug> — <stop> | model: <m>` and `judge <slug> | model:
   <m>`: when the program has a `Models:` header, `next` ends these lines with the model. Pass
   exactly that value as the `model` of the launch or dispatch (`inherit` means pass none). At the
-  Fable cap `next` has already swapped `fable` for the fallback.
+  Fable cap `next` has already swapped `fable` and `inherit` for the fallback.
 - `wait <slug> — quota <q>% at cap <c>%`, `wait <slug> — disk <n>G below floor <f>G` and `wait job
   <slug> — ...`: a standing limit holds new starts, relaunches and judgment work; nothing to do.
   `owner fleet — quota ...` or `owner fleet — disk ...` follows once: send it to the owner as
@@ -218,7 +218,7 @@ live agent: stop it (operation 5) and retry.
 - **The owner's answer.** Run `stu-fleet answer <program path> --line "<reply verbatim>"`. Exit 1:
   show its `BLOCKED` lines and ask again. For each line
   `answer <slug> | draft: <path> | line: <text>`, dispatch a `stu:settler` with `MODE: write`
-  (the model is the `model:` that `next` printed on that run's `brief` line, else as for draft),
+  (the model is the `model:` on that `answer` line, read fresh at answer time, else as for draft),
   the draft path and the text verbatim; save its return under the return directory's `settle/`; run
   `stu-fleet board settled <program path> --run <slug> --return <file>`. Exit 1 (the written
   return is malformed, or its DRAFT differs from the recorded draft): show the `BLOCKED` lines to
@@ -358,8 +358,9 @@ not Claude Code writes its own seven lines in `codex/runtime.md`.
    the program has no `Models:` header: the supervisor then inherits the launcher's model).
 2. **Dispatch a seat:** an `Agent` call with the seat's `stu:` type (`stu:verifier`,
    `stu:settler`, `stu:scout`, `stu:groomer`, `stu:designer`)
-   and its `model`. The settler's, groomer's and designer's model is the `model:` that `next` printed
-   on its `judge` line when the program has a `Models:` header, else the value of
+   and its `model`. When the program has a `Models:` header, the groomer's and designer's model is
+   the `model:` on its `judge` line, and the settler's is the one on its `settle` line (draft) or
+   `answer` line (write); else the value of
    `stu-env section judgment-model` (empty means `opus`). Verifier and scout use the models the run
    skill's routing table gives them.
 3. **Wait:** the completion notification of the background `Agent` call, plus one background

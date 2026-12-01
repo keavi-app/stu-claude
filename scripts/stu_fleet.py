@@ -1068,6 +1068,9 @@ def validate_program(prog, block):
                            "set it, or use none" % k)
     if "Disk floor" in h and h["Disk floor"][0] != "none" and not re.fullmatch(DISK_RE, h["Disk floor"][0]):
         block(h["Disk floor"][1], "Disk floor: must be whole gigabytes (100G) or none")
+    if "Fable cap" in h and h["Fable cap"][0] != "none" and "Models" not in h:
+        block(h["Fable cap"][1], "Fable cap: needs a Models: line, so the cap has a fallback "
+                                 "to switch fable seats to")
     if "Models" in h:
         _, bad = parse_models(h["Models"][0])
         if bad:
@@ -1333,8 +1336,8 @@ def parse_models(v):
         out[m.group(1)] = m.group(2)
     if set(out) != set(MODEL_SEATS):
         return None, "must name all of supervisor, judgment and fallback, as 'supervisor <m>; judgment <m>; fallback <m>'"
-    if out["fallback"] == "fable":
-        return None, "fallback must not be fable (it replaces fable at the Fable cap)"
+    if out["fallback"] not in ("opus", "sonnet"):
+        return None, "fallback must be opus or sonnet (it replaces fable and inherit at the Fable cap)"
     return out, None
 
 
@@ -1474,7 +1477,9 @@ def limits(prog, board, fleet, readings=None):
         models, _ = parse_models(prog["header"]["Models"][0])
         if models:
             if out["fable"][2]:
-                models = dict(models, **{k: models["fallback"] for k, v in models.items() if v == "fable"})
+                # an inherited model may be fable, so it switches too
+                models = dict(models, **{k: models["fallback"] for k, v in models.items()
+                                         if v in ("fable", "inherit")})
             out["models"] = models
     return out
 
@@ -2833,9 +2838,12 @@ def cmd_answer(sub, a):
             print("BLOCKED: %s" % p)
         print("BLOCKED")
         return EXIT_INVALID
+    # a fresh reading: the brief may be hours old, and the Fable cap may have been reached since
+    lim = limits(prog, effective_board(prog), prog["fleet"], take_readings(prog, a["program"]))
     for run, b, d in drafts:
         if run["slug"] in answers:
-            print("answer %s | draft: %s | line: %s" % (run["slug"], d["draft"], answers[run["slug"]]))
+            print("answer %s | draft: %s | line: %s%s" % (run["slug"], d["draft"], answers[run["slug"]],
+                                                          model_suffix(lim, "judgment")))
         else:
             print("unanswered %s" % run["slug"])
     return 0

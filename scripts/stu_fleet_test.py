@@ -1893,6 +1893,14 @@ def test_brief_and_answer():
     check("single run with prefix and extra words", pfleet("answer", PROG, "--line", "alpha: reverse 2 because the label is wrong")[1],
           ["answer alpha | draft: /runs/demo/settle/draft.md | line: reverse 2 because the label is wrong"])
     check("fine passes", pfleet("answer", PROG, "--line", "fine")[1][0].endswith("line: fine"), True)
+    # the write dispatch's model is read fresh at answer time, so a Fable cap reached since the brief applies
+    saved = open(PROG).read()
+    first, rest = saved.split("\n", 1)
+    write(PROG, first + "\nFable cap: 100%\nModels: supervisor sonnet; judgment fable; fallback sonnet\n" + rest)
+    quota(40, fable=100)
+    check("an answer line carries the fresh judgment model", lfleet("answer", PROG, "--line", "fine")[1][0],
+          "answer alpha | draft: /runs/demo/settle/draft.md | line: fine | model: sonnet")
+    write(PROG, saved)
     for name, line, needle in (("number 0", "accept 0", "outside the draft's 1..3"),
                                ("number past RULINGS", "reverse 2, 4", "reverse 4 is outside"),
                                ("talk about past", "talk about 9", "talk about 9 is outside"),
@@ -2235,6 +2243,8 @@ def test_standing_limits_check():
                        ("models unknown model", "Models: supervisor gpt; judgment opus; fallback sonnet"),
                        ("models seat twice", "Models: supervisor sonnet; supervisor opus; judgment opus; fallback sonnet"),
                        ("models fallback fable", "Models: supervisor sonnet; judgment opus; fallback fable"),
+                       ("models fallback inherit", "Models: supervisor sonnet; judgment opus; fallback inherit"),
+                       ("fable cap with no models line", "Fable cap: 100%"),
                        ("models none", "Models: none")):
         program([("alpha", a, "none", "none")], header=HEADER + line + "\n")
         rc, out, err = lfleet("program", "check", PROG)
@@ -2323,6 +2333,10 @@ def test_fable_cap_and_models():
     check("a Models line with no cap: supervisor and judgment as written", out[:2], ["start alpha | model: opus", "judge g1 | model: fable"])
     program(runs, header=HEADER + "Models: supervisor inherit; judgment opus; fallback opus\n", tail=j)
     check("inherit is printed as the value", lfleet("next", PROG)[1][0], "start alpha | model: inherit")
+    program(runs, header=HEADER + "Fable cap: 100%\nModels: supervisor inherit; judgment inherit; fallback opus\n", tail=j)
+    quota(40, fable=100)
+    check("at the Fable cap, inherit seats use the fallback", lfleet("next", PROG)[1][:2],
+          ["start alpha | model: opus", "judge g1 | model: opus"])
     program(runs, header=HEADER, tail=j)
     check("no Models line leaves the lines as they were", lfleet("next", PROG)[1][:2], ["start alpha", "judge g1"])
     sb = objective("sl3s")
@@ -2369,7 +2383,7 @@ def test_quota_reading_fails():
     lfleet("next", PROG)  # a good reading re-arms the notice
     rc, out, err = lfleet("next", PROG, cmd="/no/such/command")
     check("a command that cannot run is a failed reading", (rc, any("quota reading failed" in x for x in out)), (0, True))
-    program(runs, header=HEADER + "Fable cap: 90%\n")
+    program(runs, header=HEADER + "Fable cap: 90%\nModels: supervisor opus; judgment opus; fallback sonnet\n")
     quota(20)
     out = lfleet("next", PROG)[1]
     check("a Fable cap with no seven_day_fable line is a failed reading", [x for x in out if "seven_day_fable" in x][:1],
@@ -2379,7 +2393,7 @@ def test_quota_reading_fails():
 def test_set_limit():
     a = objective("sl7")
     runs = [("alpha", a, "none", "none")]
-    program(runs, header=HEADER + "Cycle budget: 9\n")
+    program(runs, header=HEADER + "Cycle budget: 9\nModels: supervisor opus; judgment opus; fallback sonnet\n")
     for flag, val, line, said in (
             ("--quota", "88%", "Quota cap: 88%", "fleet-board: quota cap none -> 88%"),
             ("--quota", "40", "Quota cap: 40%", "fleet-board: quota cap 88% -> 40%"),
@@ -2387,7 +2401,7 @@ def test_set_limit():
             ("--disk", "100G", "Disk floor: 100G", "fleet-board: disk floor none -> 100G"),
             ("--disk", "80", "Disk floor: 80G", "fleet-board: disk floor 100G -> 80G"),
             ("--models", "supervisor sonnet; judgment opus; fallback sonnet",
-             "Models: supervisor sonnet; judgment opus; fallback sonnet", "fleet-board: models none -> supervisor sonnet; judgment opus; fallback sonnet"),
+             "Models: supervisor sonnet; judgment opus; fallback sonnet", "fleet-board: models supervisor opus; judgment opus; fallback sonnet -> supervisor sonnet; judgment opus; fallback sonnet"),
             ("--quota", "none", "Quota cap: none", "fleet-board: quota cap 40% -> none")):
         before = open(PROG).read()
         rc, out, err = lfleet("board", "set-limit", PROG, flag, val)

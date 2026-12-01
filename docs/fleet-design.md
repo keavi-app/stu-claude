@@ -224,7 +224,7 @@ Every limit is optional, and they are separate:
   spare-quota case, set this and `Cycle budget: none`, and raise the lane cap.
 - **Standing limits: `Quota cap`, `Fable cap`, `Models`, `Disk floor`.** At the quota cap or below
   the disk floor `next` holds new starts, relaunches and judgment work (live supervisors finish;
-  usage can overshoot by about one cycle per live run). At the Fable cap seats set to `fable` use
+  usage can overshoot by about one cycle per live run). At the Fable cap seats set to `fable` or `inherit` use
   `fallback`. `next` prints the model on every launch and judge line. A failed quota reading
   carries on, with one notice. Each reading is appended to `<program>.limits.log`. The owner says a
   rule once; the coordinator writes it with `board set-limit`.

@@ -40,7 +40,8 @@ Disk floor: <n>G | none             (free space on the run home's volume; defaul
 - `Models:` replaces today's two sources (supervisor inherits the launcher; judgment seats use
   `stu-env section judgment-model`, empty means opus). With no `Models:` line, today's behavior
   is unchanged.
-- `fallback` is the model used for any seat whose model is `fable` once the Fable cap is reached.
+- `fallback` (opus or sonnet) is the model used for any seat whose model is `fable` or `inherit`
+  once the Fable cap is reached; an inherited model may be Fable. A `Fable cap:` needs a `Models:` line.
   This is the owner's "if we hit 100% on Fable, stop all Fable and go back to Opus/Sonnet".
 - `program check` validates each line. A `Quota cap:` or `Fable cap:` without a quota source
   (below) is refused.
@@ -62,9 +63,9 @@ these limits the same way.
 | Limit reached | Effect |
 |---|---|
 | Quota cap | No new start, relaunch or judgment dispatch. `next` prints `owner fleet — quota <q>% at cap <c>%`. |
-| Fable cap | Seats set to `fable` use `fallback` instead. `next` prints one `notice:` the first time. |
+| Fable cap | Seats set to `fable` or `inherit` use `fallback` instead. `next` prints one `notice:` the first time. |
 | Disk floor | No new start, relaunch or judgment dispatch. `next` prints `owner fleet — disk <n>G below floor <f>G`. |
-| Reading fails | Work carries on as if under the cap. `next` prints one `notice: quota reading failed (<why>); not enforcing the cap until a reading succeeds`, and the failure is logged. |
+| A quota reading fails | Work carries on as if under the cap. `next` prints one `notice: quota reading failed (<why>); not enforcing the cap until a reading succeeds`, and the failure is logged. |
 
 - Live supervisors are not stopped, the same as the cycle budget today. Their current cycle
   finishes, so usage can overshoot a cap by what one cycle per live run spends.
