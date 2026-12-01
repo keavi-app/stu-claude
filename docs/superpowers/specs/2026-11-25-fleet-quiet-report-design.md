@@ -91,6 +91,17 @@ five-line status message, hold and lock lines said "once in the wave report", th
 Notices keep their place on the fleet line, so the board format does not change. They are now written by `report
 --sent` instead of before printing, which closes the documented hole where a crash loses one.
 
+## Reconciliation with 0.2.26 (standing limits)
+
+0.2.26 added notices `quota-80`, `fable-cap` and `quota-failed`, and the quota and disk holds, after this design
+was approved. All of them are Limits items, each once: the notices through the fleet line at `--sent`, the holds
+through the report state's `limits` list, and a hold is reported again after the condition clears and returns.
+`quota:`, `fable:` and `disk:` lines are dropped from the wave report, and they stay in `next` as plain lines (a
+departure from "what goes away", which listed only the `notice:` lines). Other departures accepted with the
+build: a limit item re-reports after it clears and returns; an ask held by `--hold-briefs` keeps its number;
+`ask close` takes only the `Q<n>` of an ask added by `ask add`; a run's scoreboard is seeded as a baseline only
+when the run is absent from the report state.
+
 ## Upgrading a live board
 
 Upgrade between waves and hand off: an old coordinator session would no longer see notices, though spent limits still

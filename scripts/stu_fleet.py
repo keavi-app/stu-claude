@@ -68,7 +68,10 @@
                                         apply a WRITTEN settler return to the scoreboard and board
   stu-fleet brief PROGRAM               read-only: every drafted brief, written items hidden, one Answer line
   stu-fleet answer PROGRAM --line TEXT  read-only: route the owner's reply to the runs with drafts
-  stu-fleet next PROGRAM                one decision line per run, notices, hold, lanes, limits
+  stu-fleet report PROGRAM [--open|--hold-briefs|--sent ID]
+                                        what to tell the owner: new landings, limits, open asks
+  stu-fleet ask add|close PROGRAM ...   add a coordinator ask (--key --title --file), or close one (--id Q<n>)
+  stu-fleet next PROGRAM                one decision line per run, hold, lanes, limits
 
 State: <RUN_HOME>/merge-hold.json (override: STU_FLEET_FILE), RUN_HOME from stu-env. Every
 read-modify-write runs under an exclusive flock on a sibling `.lock` file and replaces the
@@ -211,7 +214,24 @@ segments (a segment with no slug belongs to the only run with a draft); it print
 drafted run left out, or exit 1 with `BLOCKED: <detail>` lines then `BLOCKED` for an unknown or
 draft-less slug, a slug twice, or an accept, reverse or talk about number outside 1..RULINGS or
 already written. It does not interpret the answer further. With a `Models:` header it takes a
-fresh reading and each `answer` line ends `| model: <judgment model>`.
+fresh reading and each `answer` line ends `| model: <judgment model>`. An answer that says `accept`,
+`reverse` or `talk about` followed by `Q<n>` is BLOCKED: `Q<n>` is a report ask, not a run's item.
+
+The quiet report (docs/fleet-design.md): the coordinator tells the owner only what `report` prints, and
+`next` prints no `notice:` lines. `report` lists what is new since the last confirmed batch: `Landed:`
+(a scoreboard `Merged:` unit), `Ready, not merged:`, `Finished another way:`, `Done:`, one `Limits:` line
+(budget and judgment notices, Stop at, the Fable cap, a failed quota reading, a quota or disk hold, the
+merge hold; each once, a hold again after it clears and returns), and `Open for you:` with every open ask
+numbered `Q<n>` (numbers permanent, never reused; the first ask in full, the rest by title). Asks are
+derived from `next` (drafted briefs, verdict jobs, `owner` and `owner job` lines; runs or jobs stopped by
+one limit are one ask) plus those added by `ask add` (`--key`, `--title`, one line, `--file` the text;
+the same key updates it; `ask close --id Q<n>` closes an added one). `report` ends with `batch: <id>`
+and `push: yes` when the owner should also be notified (a new ask, a 100% limit, a hold). The coordinator
+sends the text, then `report --sent <id>` marks exactly that batch confirmed and writes its notices to
+the fleet line; an unconfirmed batch prints again headed `May repeat an earlier message.`; a wrong id is
+refused 13. `--open` prints only `Open for you`, `--hold-briefs` leaves drafted briefs out (their numbers
+are kept). State is `<program>.report.json`, written atomically under the program lock; unreadable is
+exit 3. A run the state does not know takes its scoreboard as a silent baseline (also at `board launch`).
 
 Limits, evaluated by one function for `next`, `spend`, `board relaunch` and `board judgment`:
 the cycle budget (used = sum of board `cycles`; limit = `Cycle budget:`, default the sum of the
@@ -229,8 +249,7 @@ home's volume) and append it to `<program>.limits.log`. At the quota cap or belo
 that would start or relaunch prints `wait <slug> — quota <q>% at cap <c>%` (`disk <n>G below floor
 <f>G`), a queued job `wait job <slug> — ...`, and one `owner fleet — ...` line follows; relaunch and
 judgment are refused 13. A live run is never stopped. At the Fable cap a seat whose model is `fable`
-or `inherit` uses the `fallback` model (opus or sonnet; a Fable cap needs a `Models:` line). A failed quota reading is not a hold: one `notice: quota reading failed
-(<why>); not enforcing the cap until a reading succeeds`. With a `Models:` header, `start`,
+or `inherit` uses the `fallback` model (opus or sonnet; a Fable cap needs a `Models:` line). A failed quota reading is not a hold: `report` says once that the reading failed and the cap is not enforced. With a `Models:` header, `start`,
 `relaunch`, `judge` and `settle` lines end `| model: <m>`; the coordinator passes exactly that value.
 
 `next` prints, in Runs order, `start|wait|settle|owner|relaunch|live|done <slug>` lines (`—`
@@ -238,10 +257,9 @@ separates the reason). A queued run that would start, and a `relaunch` run, beco
 `owner <slug> — cycle budget spent <used>/<limit>` or `owner <slug> — stop at <time> passed`
 (cycle budget first); otherwise a `relaunch` run prints `relaunch <slug> — <stop>`, after the
 same `after:`, resource and lane checks as `start` (`wait` with the same reasons when they block).
-A live run is never stopped by a limit. After the run lines: one `notice: cycle-budget|
-judgment-jobs 80|100% (<used>/<limit>)` per limit at or over that mark and `notice: stop-at
-passed (<time>)`, each printed once per program ever (recorded in the fleet line's `notices`
-under the program lock, before printing); then `hold: set — <reason>` or `hold: clear`, then
+A live run is never stopped by a limit. After the run lines (the limit notices, once per program
+ever, are written to the fleet line's `notices` by `report --sent` and are told to the owner by
+`report`, not by `next`): `hold: set — <reason>` or `hold: clear`, then
 `lanes: <live>/<cap>`, `budget: <used>/<limit|none>` and `judgment-jobs: <used>/<limit|none>`.
 `spend` prints `run <slug>: cycles <n>, launches <n>, dry <n>, agents <n>, out <n>` per run,
 `fleet: cycles <n>, agents <n>, out <n>`,

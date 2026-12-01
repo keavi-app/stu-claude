@@ -155,6 +155,36 @@ It dispatches, watches liveness, relaunches, assembles the brief, and reports.
   still the owner's. Stated here so it is not assumed away.
 - **Main checkout.** Never written.
 
+## The quiet report
+
+The coordinator tells the owner only what a script decides. `stu-fleet report` prints what is new
+since the last batch the coordinator confirmed: units that landed (the scoreboard's `Merged:`), units
+ready but not merged (`Readied:` less `Merged:`), units finished another way (any other `Closed:`
+unit the owner did not drop), runs done, one `Limits:` line, and `Open for you:`. A heading prints
+only with content, and with nothing new it prints `report: nothing` and the coordinator says
+nothing. There is no wave report or status message: board lines, lanes, waits, relaunches and
+deadlines stay with the coordinator, and `board show`, `spend` and `actuals` run only when the
+owner asks.
+
+- **Asks.** Every open ask is numbered `Q<n>`; the number is permanent and never reused. Asks come
+  from `next` (a drafted brief, a verdict job, an `owner` or `owner job` line; runs stopped by one
+  limit, or jobs paused by one limit, are one ask) and from `ask add`, which the coordinator runs
+  first whenever something needs the owner that the board does not list: a refusal, a `BLOCKED`
+  return, a reply it cannot map to one question. The first ask is shown in full, the rest by title,
+  and a reply that names `Q<n>` with `accept`, `reverse` or `talk about` is `BLOCKED` by `answer`.
+  `1`, `2` inside a brief stay that run's own item numbers.
+- **Sent means emitted.** `report` ends with `batch: <id>`; the coordinator sends the text, then
+  `report --sent <id>` confirms exactly that batch and writes its limit notices to the fleet line. A
+  crash between leaves the batch unconfirmed, so it prints again headed `May repeat an earlier
+  message.`: a message may arrive twice, an item is never lost. A crash before `ask add` can still
+  lose an ask.
+- **Limits.** Cycle and judgment notices at 80% and 100%, Stop at, the Fable cap, a failed quota
+  reading, a quota or disk hold and the merge hold are each reported once; a hold is reported again
+  after it clears and returns. `push: yes` marks a new ask or a 100% limit, a hold or Stop at.
+- **State** is `<program>.report.json`, written atomically under the program lock. Unreadable is
+  exit 3, never "nothing to report". A run the file does not know takes its scoreboard as a silent
+  baseline (so old landings are not announced), and `board launch` seeds one.
+
 ## Budget
 
 ### What was measured
@@ -226,11 +256,11 @@ Every limit is optional, and they are separate:
   the disk floor `next` holds new starts, relaunches and judgment work (live supervisors finish;
   usage can overshoot by about one cycle per live run). At the Fable cap seats set to `fable` or `inherit` use
   `fallback`. `next` prints the model on every launch and judge line. A failed quota reading
-  carries on, with one notice. Each reading is appended to `<program>.limits.log`. The owner says a
+  carries on, and `report` says so once. Each reading is appended to `<program>.limits.log`. The owner says a
   rule once; the coordinator writes it with `board set-limit`.
 - **Paid API spend** stays where it is, as a dollar line in the objective that incurs it.
 
-At 80% of any limit the coordinator says so once. At 100% it dispatches nothing new, lets cycles
+At 80% of any limit `report` says so once. At 100% it dispatches nothing new, lets cycles
 in flight finish, and reports. It never raises a limit on its own: `board set-cap` and
 `board set-budget` apply a raise only on the owner's explicit yes, and `board launch` and
 `board relaunch` refuse while the run's previous supervisor tree has a live agent.
