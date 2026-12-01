@@ -2422,6 +2422,10 @@ def test_set_limit():
     check("a cap with no quota_command is refused, file unchanged", (rc, "quota_command" in out[0], open(PROG, "rb").read()), (1, True, frozen))
     rc, out, err = lfleet("board", "set-limit", PROG, "--quota", "50%", "--disk", "60G")
     check("two flags in one call", (rc, len(out)), (0, 2))
+    program(runs, header=HEADER)
+    rc, out, err = lfleet("board", "set-limit", PROG, "--fable", "100%", "--models", "supervisor opus; judgment fable; fallback sonnet")
+    check("set-limit sets a Fable cap and its Models line in one call", (rc, sorted(l for l in open(PROG).read().splitlines()
+          if l.startswith(("Fable cap:", "Models:")))), (0, ["Fable cap: 100%", "Models: supervisor opus; judgment fable; fallback sonnet"]))
     check("set-limit takes no --run", lfleet("board", "set-limit", PROG, "--run", "alpha", "--disk", "9G")[0], 2)
 
 

@@ -1874,7 +1874,8 @@ LIMIT_FLAGS = (("quota", "Quota cap", PCT_RE, "a whole percent like 88% or none"
 def board_set_limit(a):
     """board set-limit: rewrite (or add) each standing-limit header named, under the program lock,
     re-running the program check on the result (refused 1, file unchanged, if it fails)."""
-    given = [f for f in LIMIT_FLAGS if f[0] in a]
+    # Models first: each write is re-checked alone, and a Fable cap needs a Models line
+    given = sorted([f for f in LIMIT_FLAGS if f[0] in a], key=lambda f: f[0] != "models")
     if not given:
         raise Fail(EXIT_USAGE, "set-limit needs one of --quota, --fable, --models, --disk")
     new = {}
