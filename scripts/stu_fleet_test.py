@@ -638,6 +638,8 @@ HEADER = "# Fleet program: demo\nOwner: pat\nSettle mode: draft\n"
 
 
 def program(runs, header=HEADER, tail=""):
+    if os.path.exists(PROG + ".report.json"):
+        os.remove(PROG + ".report.json")  # each program starts with a fresh report state
     return write(PROG, header + "\n## Runs\n" + "".join(
         "- %s: %s | after: %s | resources: %s%s\n" % (r[:4] + (
             " | lanes: %s" % r[4] if len(r) > 4 else "",)) for r in runs) + tail)
@@ -1484,19 +1486,19 @@ def test_limits_and_next():
     rc, out, err = pfleet("next", PROG)
     check("spent budget: owner for start and relaunch, live untouched", out[:3], [
         "live alpha", "owner beta \u2014 cycle budget spent 8/8", "owner gamma \u2014 cycle budget spent 8/8"])
-    check("notices printed after the run lines, before hold", out[3:6], [
-        "notice: cycle-budget 80% (8/8)", "notice: cycle-budget 100% (8/8)", "hold: clear"])
+    check("next prints no notice lines", (out[3], [x for x in out if x.startswith("notice")]), ("hold: clear", []))
     check("budget lines last", out[-2:], ["budget: 8/8", "judgment-jobs: 0/none"])
-    rc, out2, err = pfleet("next", PROG)
-    check("each notice prints once across calls", [x for x in out2 if x.startswith("notice")], [])
-    check("fleet line records them", open(PROG).read().rstrip().endswith(
+    check("the report names both budget notices", limits_line(pfleet), "Limits: 80% of the cycle budget is used (8/8). "
+          "100% of the cycle budget is used (8/8).")
+    check("each notice is reported once", limits_line(pfleet), None)
+    check("fleet line records them at --sent", open(PROG).read().rstrip().endswith(
         "- fleet | judgment: 0 | agents: 0 | out: 0 | notices: cycle-80,cycle-100"), True)
     # 80% only
     program(two, header=HEADER + "Cycle budget: 10\n", tail="\n## Fleet board\n" + brd("alpha", "done", c=8) + "\n")
     out = pfleet("next", PROG)[1]
-    check("80% notice, then the start is still allowed", (out[1], out[2]), (
-        "start beta", "notice: cycle-budget 80% (8/10)"))
-    check("80% second call silent", [x for x in pfleet("next", PROG)[1] if x.startswith("notice")], [])
+    check("80% notice, then the start is still allowed", (out[1], out[2]), ("start beta", "hold: clear"))
+    check("80% is reported", limits_line(pfleet), "Limits: 80% of the cycle budget is used (8/10).")
+    check("80% second report silent", limits_line(pfleet), None)
     # stop at: owner line, one notice, relaunch becomes owner, cycle budget first
     program([("alpha", a, "none", "none"), ("beta", b, "none", "none")],
             header=HEADER + "Stop at: 2023-11-14T00:00:00+00:00\n",
@@ -1504,15 +1506,16 @@ def test_limits_and_next():
     out = pfleet("next", PROG)[1]
     check("stop at passed", out[:3], ["owner alpha \u2014 stop at 2023-11-14T00:00:00+00:00 passed",
                                       "owner beta \u2014 stop at 2023-11-14T00:00:00+00:00 passed",
-                                      "notice: stop-at passed (2023-11-14T00:00:00+00:00)"])
-    check("stop-at notice once", [x for x in pfleet("next", PROG)[1] if x.startswith("notice")], [])
+                                      "hold: clear"])
+    check("stop-at is a Limits item", limits_line(pfleet), "Limits: Stop at 2023-11-14T00:00:00+00:00 has passed.")
+    check("stop-at reported once", limits_line(pfleet), None)
     program([("alpha", a, "none", "none")], header=HEADER + "Cycle budget: 3\nStop at: 2023-11-14T00:00:00+00:00\n",
             tail="\n## Fleet board\n" + brd("alpha", "relaunch", c=3, p="10 — cap") + "\n")
     check("cycle budget reported before stop at", pfleet("next", PROG)[1][0],
           "owner alpha \u2014 cycle budget spent 3/3")
     program([("alpha", a, "none", "none")], header=HEADER + "Stop at: 2099-01-01T00:00:00+00:00\n")
     out = pfleet("next", PROG)[1]
-    check("stop at in the future is quiet", (out[0], [x for x in out if x.startswith("notice")]), ("start alpha", []))
+    check("stop at in the future is quiet", (out[0], limits_line(pfleet)), ("start alpha", None))
     # relaunch obeys after:, resources and lanes exactly as start does
     program([("alpha", a, "none", "db"), ("beta", b, "alpha", "db"), ("gamma", a, "none", "db")],
             tail="\n## Fleet board\n" + brd("alpha", "live") + "\n" + brd("beta", "relaunch", p="1 — x") + "\n" +
@@ -1536,8 +1539,8 @@ def test_limits_and_next():
             pfleet("board", "idle", PROG, "--job", "g1")
             pfleet("board", "requeue", PROG, "--job", "g1")
     out = pfleet("next", PROG)[1]
-    check("judgment notices at 80 and 100", [x for x in out if x.startswith("notice")],
-          ["notice: judgment-jobs 80% (5/5)", "notice: judgment-jobs 100% (5/5)"])
+    check("judgment notices at 80 and 100", limits_line(pfleet),
+          "Limits: 80% of the judgment jobs is used (5/5). 100% of the judgment jobs is used (5/5).")
     check("judgment line in next", out[-1], "judgment-jobs: 5/5")
     pfleet("board", "idle", PROG, "--job", "g1")
     pfleet("board", "requeue", PROG, "--job", "g1")
@@ -1546,7 +1549,7 @@ def test_limits_and_next():
     check("spend shows judgment", pfleet("spend", PROG)[1][-2], "judgment-jobs: 5/5")
     program([("alpha", a, "none", "none")], header=HEADER + "Judgment jobs: 5\n", tail=j)
     pfleet("board", "judgment", PROG, "--job", "g1")
-    check("judgment 20% has no notice", [x for x in pfleet("next", PROG)[1] if x.startswith("notice")], [])
+    check("judgment 20% has no notice", limits_line(pfleet), None)
     program([("alpha", a, "none", "none")], header=HEADER + "Stop at: 2023-11-14T00:00:00+00:00\n", tail=j)
     rc, out, err = pfleet("board", "judgment", PROG, "--job", "g1")
     check("stop at refuses judgment", (rc, "stop at" in out[0]), (13, True))
@@ -2225,8 +2228,15 @@ def lfleet(*args, free="500", cmd=QUOTA_CMD, **kw):
     return pfleet(*args, **kw)
 
 
-def notices(out):
-    return [x for x in out if x.startswith("notice")]
+def limits_line(fl=None, **kw):
+    """Run `report`, confirm the batch with --sent, and return its Limits line (None when absent)."""
+    fl = fl or lfleet
+    rc, out, err = fl("report", PROG, **kw)
+    line = [x for x in out if x.startswith("Limits:")]
+    for x in out:
+        if x.startswith("batch: "):
+            fl("report", PROG, "--sent", x[len("batch: "):], **kw)
+    return line[0] if line else None
 
 
 def test_standing_limits_check():
@@ -2274,10 +2284,11 @@ def test_quota_cap_and_disk_floor():
         "live alpha", "wait beta \u2014 quota 91% at cap 88%", "wait gamma \u2014 quota 91% at cap 88%"])
     check("at the cap a judgment job waits, one owner fleet line names the cap", out[3:5], [
         "wait job g1 \u2014 quota 91% at cap 88%", "owner fleet \u2014 quota 91% at cap 88%"])
-    check("the 80% notice prints with it, and the wave line shows the reading", (notices(out), out[-1]), (
-        ["notice: quota 80% of cap (91% of 88%)"], "quota: 91%/88%"))
+    check("the wave line shows the reading", out[-1], "quota: 91%/88%")
     check("the reading is logged with the time", open(PROG + ".limits.log").read(),
           "2023-11-14T22:13:20Z seven_day=91%\n")
+    check("the 80% notice is a Limits item", limits_line(),
+          "Limits: quota is at 80% of its cap (91% of 88%). quota is at its cap (91% of 88%), so nothing new starts.")
     rc, out, err = lfleet("board", "relaunch", PROG, "--run", "gamma")
     check("relaunch refused 13 at the cap, nothing written", (rc, out[0].startswith("REFUSED "), "quota 91% at cap 88%" in out[0]), (13, True, True))
     rc, out, err = lfleet("board", "judgment", PROG, "--job", "g1")
@@ -2295,8 +2306,9 @@ def test_quota_cap_and_disk_floor():
     program(runs[:2], header=HEADER + "Quota cap: 88%\n")
     quota(72)
     out = lfleet("next", PROG)[1]
-    check("80% of the cap: a notice once, still starts", (out[1], notices(out)), ("start beta", ["notice: quota 80% of cap (72% of 88%)"]))
-    check("the 80% notice is silent the second time", notices(lfleet("next", PROG)[1]), [])
+    check("80% of the cap: a notice once, still starts", (out[1], limits_line()), (
+        "start beta", "Limits: quota is at 80% of its cap (72% of 88%)."))
+    check("the 80% notice is silent the second time", limits_line(), None)
     quota(10)
     program(runs[:2], header=HEADER + "Quota cap: none\n")
     open(PROG + ".limits.log", "w").close()
@@ -2325,8 +2337,8 @@ def test_fable_cap_and_models():
     quota(40, fable=100)
     out = lfleet("next", PROG)[1]
     check("at the Fable cap, fable seats use the fallback", out[:2], ["start alpha | model: sonnet", "judge g1 | model: sonnet"])
-    check("one notice names the fallback", notices(out), ["notice: fable cap reached (100% of 100%); fable seats use sonnet"])
-    check("the notice is silent the second time", notices(lfleet("next", PROG)[1]), [])
+    check("one notice names the fallback", limits_line(), "Limits: the Fable cap is reached (100% of 100%); fable seats use sonnet.")
+    check("the notice is silent the second time", limits_line(), None)
     check("the Fable cap is not a hold", [x for x in out if x.startswith("owner fleet")], [])
     program(runs, header=HEADER + "Models: supervisor opus; judgment fable; fallback sonnet\n", tail=j)
     out = lfleet("next", PROG, cmd="")[1]
@@ -2359,10 +2371,12 @@ def test_quota_reading_fails():
     write(QUOTA_FILE, "FAIL\n")
     rc, out, err = lfleet("next", PROG)
     why = "quota command exited 1"
-    note = "notice: quota reading failed (%s); not enforcing the cap until a reading succeeds" % why
-    check("a failed reading holds nothing and notices once", (rc, out[0], notices(out)), (0, "start alpha", [note]))
+    def note(why):
+        return ("Limits: the quota reading failed (%s); the cap is not enforced until a reading succeeds." % why)
+    note0 = note(why)
+    check("a failed reading holds nothing and notices once", (rc, out[0], limits_line()), (0, "start alpha", note0))
     check("the failure is logged", open(PROG + ".limits.log").read().splitlines()[-1], "2023-11-14T22:13:20Z quota-failed " + why)
-    check("the notice is not repeated while it keeps failing", notices(lfleet("next", PROG)[1]), [])
+    check("the notice is not repeated while it keeps failing", limits_line(), None)
     g = objective("slqf", scoreboard=SB)
     j = "\n## Judgment work\n- g1: groom | scope: s | output: /o | feeds: none\n"
     program([("alpha", g, "none", "none")], header=HEADER + "Quota cap: 88%\n", tail=j + "\n## Fleet board\n" + brd("alpha", "relaunch", p="10 \u2014 cap") + "\n")
@@ -2370,24 +2384,21 @@ def test_quota_reading_fails():
     check("judgment runs through a failed reading", lfleet("board", "judgment", PROG, "--job", "g1")[0], 0)
     program(runs, header=HEADER + "Quota cap: 88%\n")
     quota(10)
-    out = lfleet("next", PROG)[1]
-    check("a good reading is quiet and re-arms the notice", notices(out), [])
+    check("a good reading is quiet and re-arms the notice", limits_line(), None)
     write(QUOTA_FILE, "FAIL\n")
-    check("a later failure notices again", notices(lfleet("next", PROG)[1]), [note])
+    check("a later failure notices again", limits_line(), note0)
     quota(10)
-    lfleet("next", PROG)  # a good reading re-arms the notice
+    limits_line()  # a good reading re-arms the notice
     write(QUOTA_FILE, "weekly: 3%\n")
-    check("output with no seven_day line is a failed reading", notices(lfleet("next", PROG)[1]), [
-        "notice: quota reading failed (quota command printed no seven_day line); not enforcing the cap until a reading succeeds"])
+    check("output with no seven_day line is a failed reading", limits_line(), note("quota command printed no seven_day line"))
     quota(20)
-    lfleet("next", PROG)  # a good reading re-arms the notice
-    rc, out, err = lfleet("next", PROG, cmd="/no/such/command")
-    check("a command that cannot run is a failed reading", (rc, any("quota reading failed" in x for x in out)), (0, True))
+    limits_line()  # a good reading re-arms the notice
+    check("a command that cannot run is a failed reading", (lfleet("next", PROG, cmd="/no/such/command")[0],
+          "quota reading failed" in (limits_line(cmd="/no/such/command") or "")), (0, True))
     program(runs, header=HEADER + "Fable cap: 90%\nModels: supervisor opus; judgment opus; fallback sonnet\n")
     quota(20)
-    out = lfleet("next", PROG)[1]
-    check("a Fable cap with no seven_day_fable line is a failed reading", [x for x in out if "seven_day_fable" in x][:1],
-          ["notice: quota reading failed (quota command printed no seven_day_fable line); not enforcing the cap until a reading succeeds"])
+    check("a Fable cap with no seven_day_fable line is a failed reading", limits_line(),
+          note("quota command printed no seven_day_fable line"))
 
 
 def test_set_limit():
@@ -2488,6 +2499,170 @@ def test_set_limit_undo_on_error():
     check("an error mid set-limit undoes the headers already written", (raised, calls == ["Models", "Disk floor"],
           open(PROG, "rb").read() == frozen), (True, True, True))
 
+SBQ = "Run state: running\nCycles used: 1/4\nMerged: NONE\nReadied: NONE\nClosed: NONE\nLast handoff: /x/h.md\n"
+
+
+def sb_set(path, text):
+    write(path, "# Objective: q\n\nWritten 2026-01-01. Mode: plain. Cycle cap: 4.\n\n## Scoreboard\n\n" + text)
+
+
+def rep(*args, **kw):
+    return pfleet("report", PROG, *args, **kw)
+
+
+def rep_l(*args, free="500", **kw):
+    return lfleet("report", PROG, *args, free=free, **kw)
+
+
+def batch_id(out):
+    return [x[len("batch: "):] for x in out if x.startswith("batch: ")][0]
+
+
+def test_quiet_report():
+    o = objective("qr", scoreboard=SBQ)
+    program([("alpha", o, "none", "none")], tail="\n## Fleet board\n" + brd("alpha", "live", c=1, l=1) + "\n")
+    rc, out, err = rep()
+    check("a live board with nothing new is silent", (rc, out), (0, ["report: nothing"]))
+    sb_set(o, SBQ.replace("Merged: NONE", "Merged: u1@abcdef1, u2@abcdef2").replace("Readied: NONE", "Readied: u3@abcdef3, u2@abcdef2"))
+    rc, out, err = rep()
+    check("new landings and a ready unit are listed once", out[:-1], [
+        "Landed: u1 (alpha), u2 (alpha). Ready, not merged: u3 (alpha)."])
+    first = batch_id(out)
+    rc, out2, err = rep()
+    check("an unconfirmed batch reprints with the repeat line", (out2[0], out2[1], batch_id(out2)), (
+        "May repeat an earlier message.", out[0], batch_id(out2)))
+    first = batch_id(out2)
+    check("--sent with a wrong id is refused 13 and changes nothing", (rep("--sent", "nope")[0], batch_id(rep()[1])), (13, first))
+    check("--sent confirms the batch", rep("--sent", first), (0, ["sent " + first], ""))
+    check("then the report is silent", rep()[1], ["report: nothing"])
+    check("the sidecar is valid JSON and no temp file is left", (
+        isinstance(json.load(open(PROG + ".report.json")), dict),
+        [f for f in os.listdir(os.path.dirname(PROG)) if f.startswith(".fleet-report-")]), (True, []))
+    # a torn entry is never a landing; Closed items and drops
+    sb_set(o, SBQ.replace("Merged: NONE", "Merged: u1@abcdef1, u2@abc").replace(
+        "Closed: NONE", "Closed: u5 (superseded), u6 (dropped by the owner on 2026-02-01)"))
+    out = rep()[1]
+    check("torn Merged entry ignored; a closed unit is finished another way; a drop is silent",
+          out[0], "Finished another way: u5 (alpha).")
+    rep("--sent", batch_id(out))
+    # done is an item
+    program([("alpha", o, "none", "none")], tail="\n## Fleet board\n" + brd("alpha", "done", c=1, l=1) + "\n")
+    rep()
+    check("an unknown run that is done baselines silently", rep()[1], ["report: nothing"])
+    # asks: numbering is permanent, only the first ask is in full
+    program([("alpha", o, "none", "none")], tail="\n## Fleet board\n" + brd("alpha", "live", c=1, l=1) + "\n")
+    txt = write(os.path.join(PDIR, "ask1.txt"), "line one\nline two\n")
+    txt2 = write(os.path.join(PDIR, "ask2.txt"), "other text\n")
+    check("ask add", pfleet("ask", "add", PROG, "--key", "k1", "--title", "First question", "--file", txt)[1], ["ask k1 added"])
+    check("ask add again updates", pfleet("ask", "add", PROG, "--key", "k1", "--title", "First question", "--file", txt)[1], ["ask k1 updated"])
+    pfleet("ask", "add", PROG, "--key", "k2", "--title", "Second question", "--file", txt2)
+    rc, out, err = rep()
+    check("the first ask is in full, the rest are titles, and a new ask pushes", out[:-1], [
+        "Earlier results were taken as the starting point; only new ones are listed.", "Open for you:", "Q1. First question", "line one", "line two", "Q2. Second question", "push: yes"])
+    rep("--sent", batch_id(out))
+    check("an unchanged ask list is silent", rep()[1], ["report: nothing"])
+    check("--open lists the asks without confirming anything", rep("--open")[1], [
+        "Open for you:", "Q1. First question", "Q2. Second question"])
+    check("ask close by number", pfleet("ask", "close", PROG, "--id", "Q1")[1], ["ask Q1 closed"])
+    pfleet("ask", "add", PROG, "--key", "k3", "--title", "Third question", "--file", txt2)
+    out = rep()[1]
+    check("numbers are never reused", [x for x in out if x.startswith("Q")], ["Q2. Second question", "Q3. Third question"])
+    check("close of an unknown number refused 13", pfleet("ask", "close", PROG, "--id", "Q9")[0], 13)
+    check("--sent stands alone", rep("--sent", "x", "--open")[0], 2)
+    # every ask kind: brief, verdict job, owner run, owner job, limit-grouped
+    a2, b2 = objective("qr2"), objective("qr3")
+    j = "\n## Judgment work\n- g1: groom | scope: s | output: /o | feeds: none\n"
+    program([("alpha", o, "none", "none"), ("beta", a2, "none", "none"), ("gamma", b2, "none", "none")],
+            header=HEADER + "Cycle budget: 2\n", tail=j + "\n## Fleet board\n" + brd("alpha", "live", c=2, l=1) + "\n")
+    rc, out, err = rep()
+    check("runs stopped by one limit are one ask", [x for x in out if x.startswith("Q")], ["Q1. Cycle budget spent 2/2"])
+    check("the limit ask lists who waits", any(x.startswith("Waiting: beta, gamma") for x in out), True)
+    check("a spent budget is also a Limits item and pushes", (any(x.startswith("Limits:") for x in out), "push: yes" in out), (True, True))
+    # standing holds: reported once while true, again after the condition clears and returns
+    a3 = objective("qh")
+    program([("alpha", a3, "none", "none")], header=HEADER + "Quota cap: 88%\nDisk floor: 100G\n")
+    quota(50)
+    check("no limit, no report", rep_l()[1], ["report: nothing"])
+    quota(90)
+    rc, out, err = rep_l(free="50")
+    check("quota at cap and disk below floor are Limits items and push", (
+        [x for x in out if x.startswith("Limits:")], "push: yes" in out), ([
+            "Limits: quota is at 80% of its cap (90% of 88%). quota is at its cap (90% of 88%), so nothing new starts. "
+            "free disk is below its floor (50G of 100G), so nothing new starts."], True))
+    rep_l("--sent", batch_id(out), free="50")
+    check("the same holds are not repeated", rep_l(free="50")[1], ["report: nothing"])
+    quota(50)
+    check("clearing is quiet", rep_l()[1], ["report: nothing"])
+    quota(90)
+    out = rep_l()[1]
+    check("a hold that returns is reported again", [x for x in out if x.startswith("Limits:")], [
+        "Limits: quota is at its cap (90% of 88%), so nothing new starts."])
+    # the merge hold
+    fleet("hold", "set", "--reason", "main is red")
+    out = rep_l(free="500")[1]
+    check("the merge hold is a Limits item", any("the merge hold is set: main is red" in x for x in out), True)
+    fleet("hold", "clear")
+    quota(10)
+
+    # a corrupt sidecar is exit 3, not silence
+    write(PROG + ".report.json", "{not json")
+    rc, out, err = rep_l()
+    check("an unreadable sidecar is exit 3", (rc, "unreadable" in err), (3, True))
+    os.remove(PROG + ".report.json")
+    # answer refuses accept/reverse/talk about
+    program([("alpha", o, "none", "none")])
+    rc, out, err = pfleet("answer", PROG, "--line", "accept Q7")
+    check("answer refuses accept Q7", (rc != 0, "Q7" in "".join(out) + err), (True, True))
+
+
+
+def test_quiet_report_asks():
+    # a drafted brief is one ask; --hold-briefs withholds it but keeps its number
+    settle_fixture(name="qb")
+    out = rep()[1]
+    check("a drafted brief is one ask with the brief block and the Answer line", (
+        "Q1. Rulings for alpha" in out, "1. Keep the label? -> recommend yes. Reverses if support sees confusion." in out,
+        any(x.startswith("Answer: alpha: fine") for x in out), "push: yes" in out), (True, True, True, True))
+    program_text = open(PROG).read()
+    os.remove(PROG + ".report.json")
+    out = rep("--hold-briefs")[1]
+    check("--hold-briefs leaves the brief out", [x for x in out if x.startswith("Q")], [])
+    out = rep()[1]
+    check("the held brief takes the next number once released", [x for x in out if x.startswith("Q")], ["Q1. Rulings for alpha"])
+    # two jobs paused by one usage limit are one ask; an owner job and a verdict job are asks of their own
+    a = objective("qj")
+    tail2 = ("\n## Judgment work\n- g1: groom | scope: s | output: /out | feeds: none\n"
+             "- g2: audit | scope: s | output: /out | feeds: none\n")
+    program([("alpha", a, "none", "none")], tail=tail2)
+    pfleet("board", "judgment", PROG, "--job", "g1")
+    cap = write(os.path.join(PDIR, "r.txt"), "GROOMER: BLOCKED \u2014 usage limit\n")
+    pfleet("board", "judged", PROG, "--job", "g1", "--return", cap)
+    out = rep()[1]
+    check("usage-limit jobs are one ask", [x for x in out if x.startswith("Q")], ["Q1. Judgment work is paused by a usage limit"])
+    check("it lists both jobs", sum(x.startswith("owner job g") for x in out), 2)
+    pfleet("board", "requeue", PROG, "--job", "g1")
+    check("a lifted pause drops the ask", rep("--open")[1], ["Open for you: none"])
+    pfleet("board", "judgment", PROG, "--job", "g1")
+    blocked = write(os.path.join(PDIR, "r.txt"), "GROOMER: BLOCKED \u2014 no repo\n")
+    pfleet("board", "judged", PROG, "--job", "g1", "--return", blocked)
+    check("an owner job is its own ask", rep("--open")[1][1], "Q2. owner job g1 \u2014 BLOCKED \u2014 no repo")
+    rdir = os.path.join(PDIR, "round1")
+    os.makedirs(rdir, exist_ok=True)
+    vf = os.path.join(rdir, "VERDICT.md")
+    if os.path.exists(vf):
+        os.remove(vf)
+    program([("alpha", a, "none", "none")], header=HEADER + "Judgment jobs: 2\n",
+            tail="\n## Judgment work\n- d1: design | scope: s | output: " + rdir + " | feeds: none\n")
+    pfleet("board", "judgment", PROG, "--job", "d1")
+    ret = write(os.path.join(PDIR, "dr.txt"), DESIGN_RET.format(out=rdir))
+    pfleet("board", "judged", PROG, "--job", "d1", "--return", ret)
+    check("a design verdict job is a design choice ask", rep("--open")[1][1], "Q1. Design choice: d1")
+    # an owner run line
+    b = objective("qo", cap="4")
+    program([("alpha", b, "none", "none")], tail="\n## Fleet board\n" + brd("alpha", "owner", c=2, l=2, p="loop guard \u2014 2 launches closed no unit; last stop: 10 \u2014 cap") + "\n")
+    check("an owner run line is an ask", [x for x in rep("--open")[1] if x.startswith("Q")][:1], ["Q1. alpha stopped: two launches closed no unit"])
+
+
 for t in (test_no_file_means_no_hold, test_lock_take_basics, test_hold_refuses_take,
           test_hold_returns_holder_and_records_landing, test_release_landed_during_hold,
           test_stale_holder_released_on_the_forge, test_forge_unreachable_refuses,
@@ -2502,7 +2677,7 @@ for t in (test_no_file_means_no_hold, test_lock_take_basics, test_hold_refuses_t
           test_judgment_jobs, test_design_verdict_loop, test_job_grammar,
           test_standing_limits_check, test_quota_cap_and_disk_floor, test_fable_cap_and_models,
           test_free_gb_without_a_config, test_set_limit_undo_on_error,
-          test_quota_reading_fails, test_set_limit):
+          test_quota_reading_fails, test_set_limit, test_quiet_report, test_quiet_report_asks):
     t()
 
 if FAILURES:
