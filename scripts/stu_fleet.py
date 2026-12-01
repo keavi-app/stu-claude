@@ -3281,7 +3281,10 @@ def report_sent(a):
         # before it leaves the batch pending, so no crash counts a notice as delivered unsent
         fresh = [n for n in pend["notices"] if n not in prog["fleet"]["notices"]]
         doc["confirmed"] = sorted(set(doc["confirmed"]) | set(pend["items"]))
-        doc["limits"] = doc["limits"] + [k for k in pend["limits"] if k not in doc["limits"]]
+        # only a hold still true now is marked reported: one seen to clear is reportable again
+        lim = limits(prog, effective_board(prog), prog["fleet"], take_readings(prog, program))
+        active = {k for k, _ in limit_phrases(prog, lim, load(state_path())["hold"])}
+        doc["limits"] = doc["limits"] + [k for k in pend["limits"] if k in active and k not in doc["limits"]]
         for key, v in pend["asks"].items():
             ent = doc["asks"].get(key)
             if ent:

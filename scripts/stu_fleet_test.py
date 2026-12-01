@@ -2687,6 +2687,12 @@ def test_quiet_report_fixes():
           ("May repeat an earlier message.", first))
     rep_l("--sent", batch_id(out2))
     check("sent clears it", rep_l()[1], ["report: nothing"])
+    check("a hold that cleared before --sent is not marked reported", json.load(open(PROG + ".report.json"))["limits"], [])
+    quota(90)
+    check("so it is reported again when it returns", [x for x in rep_l()[1] if x.startswith("Limits:")], [
+        "Limits: quota is at its cap (90% of 88%), so nothing new starts."])
+    quota(10)
+    rep_l()
     # a notice the fleet line already holds (crash between the notice write and the sidecar save)
     # still replays from the pending batch
     quota(90)
