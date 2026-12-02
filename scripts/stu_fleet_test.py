@@ -2868,6 +2868,89 @@ def test_sweep_report():
         time.time() - t < 15, "cleanup command timed out" in json.load(open(PROG + ".sweep.json"))["errors"]), (True, True))
 
 
+def test_sweep_epics():
+    o = objective("se")
+    program([("alpha", o, "none", "none")], tail="\n## Fleet board\n" + brd("alpha", "live", c=1, l=1) + "\n")
+    for p in (".sweep.json", ".report.json", ".sweep.lock", ".sweep.log"):
+        if os.path.exists(PROG + p):
+            os.remove(PROG + p)
+    # report once, grows, clears, through `report` and --sent
+    sweep_state(unfiled=[4, 5], unfiled_gen=1, finished=T0)
+    lim = [x for x in rep()[1] if x.startswith("Limits:")]
+    check("unfiled issues are reported, never pushed", (lim, "push: yes" in rep()[1]), (["Limits: Unfiled issues: 2 (#4, #5)."], False))
+    out = rep()[1]
+    rep("--sent", batch_id(out))
+    check("confirmed, silent", rep()[1], ["report: nothing"])
+    sweep_state(unfiled=[4, 5, 6], unfiled_gen=2, finished=T0)
+    check("a set that gained an issue is said again", [x for x in rep()[1] if x.startswith("Limits:")],
+          ["Limits: Unfiled issues: 3 (#4, #5, #6)."])
+    out = rep()[1]
+    rep("--sent", batch_id(out))
+    sweep_state(unfiled=[], unfiled_gen=2, finished=T0)
+    check("an empty set clears it", rep()[1], ["report: nothing"])
+    sweep_state(epics_closed=[[7, T0 - 60], [9, T0 - 60]], epics_closed_gen=1, finished=T0)
+    check("Epics closed is a Limits item", [x for x in rep()[1] if x.startswith("Limits:")], ["Limits: Epics closed: #7, #9."])
+    os.remove(PROG + ".report.json")
+    os.remove(PROG + ".sweep.json")
+
+    # one end-to-end sweep against a stub forge: the verbs, their order, and no call when the key is blank
+    calls = os.path.join(PDIR, "epic-calls")
+    stub = write(os.path.join(PDIR, "epic-forge.sh"), """#!/bin/sh
+echo "$@" >> %s
+case "$1" in
+epics) case "$*" in
+       *--issue*) echo "EPIC 10 2023-11-01T00:00:00Z 2 2 2023-11-01T00:00:00Z no no 2 21,org/other#22" ;;
+       *) echo "EPIC 10 2023-11-01T00:00:00Z 2 2 2023-11-01T00:00:00Z no no 2 21,org/other#22"
+          echo "EPIC 11 2023-11-01T00:00:00Z 0 0 - no no 0 -"
+          echo "EPIC 12 2023-11-01T00:00:00Z 1 1 2023-11-01T00:00:00Z yes no 1 23"
+          echo "EPIC 13 2023-11-01T00:00:00Z 1 1 2023-11-01T00:00:00Z no reopened 1 24"
+          echo "EPIC 14 2023-11-01T00:00:00Z 1 1 2023-11-01T00:00:00Z no marked 1 25" ;; esac; echo OK ;;
+unfiled) echo "ISSUE 30 2023-11-10T00:00:00Z no yes no"; echo "ISSUE 31 2023-11-10T00:00:00Z yes no no"; echo OK ;;
+epic-close) echo "CLOSED $5"; echo OK ;;
+*) echo "ERROR usage"; exit 3 ;;
+esac
+""" % calls)
+    os.chmod(stub, 0o755)
+    ledger = os.path.join(PDIR, "ledger")
+    wt = os.path.join(PDIR, "worktrees")
+    os.makedirs(ledger, exist_ok=True)
+    os.makedirs(wt, exist_ok=True)
+    lsof = os.path.join(PDIR, "lsof.sh")
+    base = {"STU_FLEET_LSOF": lsof, "STU_FLEET_WORKTREES_DIR": wt, "STU_FLEET_LEDGER_DIR": ledger,
+            "STU_FLEET_FORGE": stub, "HOME": os.path.join(PDIR, "home"),
+            "STU_CONFIG": os.path.join(PDIR, "no-such-stu.md"), "STU_FLEET_GITHUB_REPO": "acme/app"}
+    rc, out, err = pfleet("sweep", PROG, extra=dict(base), now=T0)
+    check("a blank epic_label makes no forge call at all", (rc, os.path.exists(calls)), (0, False))
+    os.remove(PROG + ".sweep.json")
+    rc, out, err = pfleet("sweep", PROG, extra=dict(base, STU_FLEET_EPIC_LABEL="epic", STU_FLEET_ISSUE_PROJECT="Board"), now=T0)
+    log = open(calls).read().splitlines()
+    check("the sweep reads epics, closes only the finished one, then reads unfiled", (
+        rc, [l.split()[0] for l in log]), (0, ["epics", "epics", "epic-close", "unfiled"]))
+    check("the close carries the repository, issue and comment", (
+        "--slug acme/app --issue 10 --body Closed by the fleet sweep: all 2 sub-issues are closed: #21, org/other#22. "
+        "Closing as completed. --reason completed" in log[2]), True)
+    check("the re-read names the one epic", "--issue 10" in log[1], True)
+    check("the unfiled read carries the label and board", ("--label epic" in log[3] and "--project Board" in log[3]), True)
+    st = json.load(open(PROG + ".sweep.json"))
+    check("the sidecar records both, and the epic already commented on", (st["epics_closed"], st["unfiled"], st["half_closed"]),
+          ([[10, T0]], [30, 31], [14]))
+    lim = " ".join(x for x in rep()[1] if x.startswith("Limits:"))
+    check("the report shows both", ("Epics closed: #10" in lim, "Unfiled issues: 2 (#30, #31)" in lim), (True, True))
+    check("and the half-closed one", "Epic #14: commented but close failed" in lim, True)
+    # the sweep works on the HOME row, whichever row the cwd is in
+    seen = []
+    import stu_env
+    real = stu_env.resolve
+    stu_env.resolve = lambda **kw: seen.append(kw) or {"GITHUB_REPO": "acme/home", "_HOME": True}
+    try:
+        cwd_row = {"GITHUB_REPO": "acme/other", "_HOME": False, "_ROWS": [{"name": "homerow"}, {"name": "other"}]}
+        check("a non-home cfg is re-resolved on the home row", (stu_fleet.home_config(cwd_row)["GITHUB_REPO"], seen), ("acme/home", [{"require_config": True, "repo": "homerow"}]))
+        home = {"GITHUB_REPO": "acme/home", "_HOME": True, "_ROWS": [{"name": "homerow"}]}
+        check("a home cfg is left alone", (stu_fleet.home_config(home) is home, len(seen)), (True, 1))
+    finally:
+        stu_env.resolve = real
+
+
 def report_dummy():
     return {"version": 1, "last_n": 0, "runs": [], "confirmed": [], "asks": {}, "added": {},
             "attached": {}, "limits": [], "note": False, "pending": None}
@@ -2887,7 +2970,7 @@ for t in (test_no_file_means_no_hold, test_lock_take_basics, test_hold_refuses_t
           test_judgment_jobs, test_design_verdict_loop, test_job_grammar,
           test_standing_limits_check, test_quota_cap_and_disk_floor, test_fable_cap_and_models,
           test_free_gb_without_a_config, test_set_limit_undo_on_error,
-          test_quota_reading_fails, test_set_limit, test_quiet_report, test_quiet_report_asks, test_quiet_report_fixes, test_sweep_report):
+          test_quota_reading_fails, test_set_limit, test_quiet_report, test_quiet_report_asks, test_quiet_report_fixes, test_sweep_report, test_sweep_epics):
     t()
 
 if FAILURES:

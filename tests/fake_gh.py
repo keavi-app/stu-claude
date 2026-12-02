@@ -33,7 +33,7 @@ VALUE_FLAGS = {"--json", "--jq", "-q", "-R", "--repo", "-f", "-F", "--field",
                "--raw-field", "-H", "--header", "--method", "-X", "--template", "-t",
                "-L", "--limit", "--hostname", "--input", "-b", "--body", "-t", "--title",
                "--base", "--head", "--label", "-l", "--add-label", "--remove-label",
-               "--branch", "--workflow", "--event", "--commit", "--match-head-commit"}
+               "--branch", "--reason", "--workflow", "--event", "--commit", "--match-head-commit"}
 
 
 def split_argv(argv):

@@ -8,7 +8,7 @@ are never printed before an error is known to be absent for a read that could be
 (a truncated list read prints no result lines at all), counts reported by the forge are
 never trusted (lists are read to the end and counted here), and a fact the forge cannot
 supply is an ERROR, never a guess. Classes: auth, rate-limit, not-found, partial, empty,
-base-moved, forbidden, moved-head, tag-exists, no-previous-tag, dirty, mismatch, usage,
+base-moved, close-failed, forbidden, moved-head, tag-exists, no-previous-tag, dirty, mismatch, usage,
 forge.
 
 Run: python3 scripts/stu_forge.py VERB [--flag value ...]
@@ -714,10 +714,233 @@ def v_changed_files(a):
     return ["FILE " + n for n in names]
 
 
+# ---- issue epics (the fleet sweep) ---------------------------------------------------------
+
+STAMP = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")
+KEEP_OPEN = "keep-open"
+SWEEP_MARKER = "Closed by the fleet sweep:"  # the sweep's comment starts with this
+SUB_HEADER = "GraphQL-Features: sub_issues"
+PAGE_LIMIT = 40  # pages of one listing; more than this is a partial read, never a guess
+
+
+def _slug_parts(a):
+    _need(a, "slug")
+    owner, _, name = a["slug"].partition("/")
+    if not owner or not name or "/" in name:
+        raise Fail("usage", "--slug must be owner/repo")
+    return owner, name
+
+
+def _graphql(query, **variables):
+    """One GraphQL read through gh. A response carrying `errors`, or not an object, is a failure."""
+    args = ["api", "graphql", "-H", SUB_HEADER, "-f", "query=" + query]
+    for k, v in variables.items():
+        if v is not None:
+            args += ["-F" if isinstance(v, int) else "-f", "%s=%s" % (k, v)]
+    out = _gh_ok(args)
+    try:
+        doc = json.loads(out)
+    except ValueError as e:
+        raise Fail("forge", "unparseable GraphQL output: %s" % e)
+    if not isinstance(doc, dict) or doc.get("errors") or not isinstance(doc.get("data"), dict):
+        raise Fail("forge", "GraphQL returned errors")
+    return doc["data"]
+
+
+def _stamp(v, what):
+    v = str(v or "")
+    if not STAMP.fullmatch(v):
+        raise Fail("forge", "%s has no usable timestamp" % what)
+    return v
+
+
+def _connection(node, key):
+    conn = (node or {}).get(key)
+    if not isinstance(conn, dict) or not isinstance(conn.get("nodes"), list):
+        raise Fail("forge", "missing %s" % key)
+    info = conn.get("pageInfo")
+    if not isinstance(info, dict) or "hasNextPage" not in info:
+        raise Fail("forge", "missing pageInfo on %s" % key)
+    return conn["nodes"], bool(info.get("hasNextPage")), info.get("endCursor")
+
+
+SUB_FIELDS = "number state stateReason closedAt repository{nameWithOwner}"
+EPIC_FIELDS = ("id number state updatedAt labels(first:100){pageInfo{hasNextPage} nodes{name}} "
+               "reopened:timelineItems(itemTypes:[REOPENED_EVENT],first:1){totalCount} "
+               "comments(last:100){pageInfo{hasNextPage hasPreviousPage} nodes{body}} "
+               "subIssuesSummary{total completed} subIssues(first:100){pageInfo{hasNextPage endCursor} "
+               "nodes{" + SUB_FIELDS + "}}")
+Q_EPICS = ("query($owner:String!,$name:String!,$label:String!,$after:String){repository(owner:$owner,"
+           "name:$name){issues(first:50,after:$after,states:OPEN,labels:[$label]){pageInfo{hasNextPage "
+           "endCursor} nodes{" + EPIC_FIELDS + "}}}}")
+Q_EPIC = ("query($owner:String!,$name:String!,$issue:Int!){repository(owner:$owner,name:$name){"
+          "issue(number:$issue){" + EPIC_FIELDS + "}}}")
+Q_SUBS = ("query($id:ID!,$after:String){node(id:$id){... on Issue{subIssues(first:100,after:$after){"
+          "pageInfo{hasNextPage endCursor} nodes{" + SUB_FIELDS + "}}}}}")
+
+
+def _all_subs(node):
+    """Every sub-issue of one epic node, read to the end."""
+    subs, more, cursor = _connection(node, "subIssues")
+    subs = list(subs)
+    for _ in range(PAGE_LIMIT):
+        if not more:
+            return subs
+        data = _graphql(Q_SUBS, id=node.get("id"), after=cursor)
+        nodes, more, cursor = _connection(data.get("node"), "subIssues")
+        subs += nodes
+    raise Fail("partial", "too many sub-issues to read")
+
+
+def _sweep_comment(c):
+    return str((c or {}).get("body") or "").lstrip().startswith(SWEEP_MARKER)
+
+
+def _epic_line(node, home):
+    """One EPIC line for one epic node (sub-issues read to the end)."""
+    subs = _all_subs(node)
+    summary = node.get("subIssuesSummary") or {}
+    if summary.get("total") != len(subs):
+        raise Fail("partial", "sub-issue count disagrees with the sub-issues read")
+    closed = [s for s in subs if s.get("state") == "CLOSED"]
+    completed = [s for s in closed if s.get("stateReason") == "COMPLETED"]
+    last = max((_stamp(s.get("closedAt"), "a closed sub-issue") for s in closed), default="-")
+    labels, lmore, _c = _connection(node, "labels")
+    # a label read that stopped short cannot show there is no keep-open: keep it open
+    keep = lmore or any(str(l.get("name") or "").lower() == KEEP_OPEN for l in labels)
+    reopened = (node.get("reopened") or {}).get("totalCount")
+    if not isinstance(reopened, int):
+        raise Fail("forge", "missing reopened events")
+    comments, _n, _c2 = _connection(node, "comments")
+    older = bool(((node.get("comments") or {}).get("pageInfo") or {}).get("hasPreviousPage"))
+    marked = any(_sweep_comment(c) for c in comments)
+    if reopened > 0:
+        hold = "reopened"  # a person's reopen wins permanently
+    elif marked:
+        hold = "marked"
+    elif older:
+        hold = "unsure"
+    else:
+        hold = "no"
+    refs = []
+    for s in subs:
+        if not isinstance(s.get("number"), int):
+            raise Fail("forge", "a sub-issue has no number")
+        repo = str(((s.get("repository") or {}).get("nameWithOwner")) or "")
+        refs.append(str(s["number"]) if not repo or repo.lower() == home.lower()
+                    else "%s#%d" % (repo, s["number"]))
+    if not isinstance(node.get("number"), int):
+        raise Fail("forge", "an epic has no number")
+    return "EPIC %d %s %d %d %s %s %s %d %s" % (
+        node["number"], _stamp(node.get("updatedAt"), "an epic"), len(subs), len(closed), last,
+        "yes" if keep else "no", hold, len(completed), ",".join(refs) or "-")
+
+
+def v_epics(a):
+    """Every open issue carrying --label (or just --issue, read afresh), with its sub-issues read to
+    the end. One line each:
+    EPIC <n> <updatedAt> <subs> <closed subs> <last sub closedAt or -> <keep-open yes|no>
+         <hold no|reopened|marked|unsure> <subs closed as completed> <sub refs: n or owner/repo#n>.
+    Counts are taken from the sub-issues read here; the forge's own summary must agree or the read is
+    partial. Nothing prints unless the whole listing was read."""
+    owner, name = _slug_parts(a)
+    _need(a, "label")
+    home = "%s/%s" % (owner, name)
+    if a.get("issue"):
+        if not re.fullmatch(r"[0-9]+", a["issue"]):
+            raise Fail("usage", "--issue must be a number")
+        data = _graphql(Q_EPIC, owner=owner, name=name, issue=int(a["issue"]))
+        node = (data.get("repository") or {}).get("issue")
+        if not isinstance(node, dict):
+            return []
+        names, _m, _c = _connection(node, "labels")
+        if node.get("state") != "OPEN" or not any(
+                str(l.get("name") or "").lower() == a["label"].lower() for l in names):
+            return []
+        return [_epic_line(node, home)]
+    lines, cursor = [], None
+    for _ in range(PAGE_LIMIT):
+        data = _graphql(Q_EPICS, owner=owner, name=name, label=a["label"], after=cursor)
+        nodes, more, cursor = _connection((data.get("repository") or {}), "issues")
+        for node in nodes:
+            lines.append(_epic_line(node, home))
+        if not more:
+            return lines
+    raise Fail("partial", "too many epics to read")
+
+
+# projectItems needs the read:project scope that default gh logins lack: asked for only with --project
+Q_UNFILED = ("query($owner:String!,$name:String!,$after:String){repository(owner:$owner,name:$name){"
+             "issues(first:50,after:$after,states:OPEN,orderBy:{field:CREATED_AT,direction:DESC}){"
+             "pageInfo{hasNextPage endCursor} nodes{number createdAt parent{number} "
+             "labels(first:100){pageInfo{hasNextPage} nodes{name}}%s}}}}")
+Q_PROJECT_ITEMS = " projectItems(first:50){pageInfo{hasNextPage} nodes{project{title number}}}"
+
+
+def v_unfiled(a):
+    """Open issues created at or after --since, newest first, read until older ones begin:
+    ISSUE <n> <createdAt> <parent yes|no> <on project yes|no|-> <epic yes|no>. The project test is
+    only made when --project (a title or number) is given."""
+    owner, name = _slug_parts(a)
+    _need(a, "since", "label")
+    since = _stamp(a["since"], "--since")
+    project = a.get("project") or ""
+    lines, cursor = [], None
+    for _ in range(PAGE_LIMIT):
+        data = _graphql(Q_UNFILED % (Q_PROJECT_ITEMS if project else ""), owner=owner, name=name, after=cursor)
+        nodes, more, cursor = _connection((data.get("repository") or {}), "issues")
+        for node in nodes:
+            created = _stamp(node.get("createdAt"), "an issue")
+            if created < since:
+                return lines
+            if not isinstance(node.get("number"), int):
+                raise Fail("forge", "an issue has no number")
+            labels, lmore, _c = _connection(node, "labels")
+            epic = any(str(l.get("name") or "").lower() == a["label"].lower() for l in labels)
+            if lmore and not epic:
+                raise Fail("partial", "too many labels to read")
+            if project:
+                items, imore, _c = _connection(node, "projectItems")
+                on = any(project in (str((i.get("project") or {}).get("title")),
+                                     str((i.get("project") or {}).get("number"))) for i in items)
+                if imore and not on:
+                    raise Fail("partial", "too many project items to read")
+                proj = "yes" if on else "no"
+            else:
+                proj = "-"
+            lines.append("ISSUE %d %s %s %s %s" % (node["number"], created,
+                         "yes" if node.get("parent") else "no", proj, "yes" if epic else "no"))
+        if not more:
+            return lines
+    raise Fail("partial", "too many issues to read")
+
+
+def v_epic_close(a):
+    """Comment on one issue, then close it (--reason `completed` or `not planned`, default completed).
+    The close is never attempted when the comment failed: a closed epic with no explanation is the
+    failure this order prevents. A close that fails after the comment is its own class,
+    `close-failed`, so the caller can say the comment is already there."""
+    _need(a, "slug", "issue", "body")
+    if not re.fullmatch(r"[0-9]+", a["issue"]):
+        raise Fail("usage", "--issue must be a number")
+    reason = a.get("reason") or "completed"
+    if reason not in ("completed", "not planned"):
+        raise Fail("usage", "--reason is completed or not planned")
+    _gh_ok(["issue", "comment", a["issue"], "-R", a["slug"], "--body", a["body"]])
+    try:
+        _gh_ok(["issue", "close", a["issue"], "-R", a["slug"], "--reason", reason])
+    except Fail as f:
+        raise Fail("close-failed", "commented, then the close failed: %s" % f.cls)
+    return ["CLOSED " + a["issue"]]
+
+
 # verb -> (handler, value flags, boolean flags, uses gh)
 VERBS = {
     "pr-state": (v_pr_state, ("slug", "pr"), (), True),
     "pr-info": (v_pr_info, ("slug", "pr"), (), True),
+    "epics": (v_epics, ("slug", "label", "issue"), (), True),
+    "unfiled": (v_unfiled, ("slug", "since", "label", "project"), (), True),
+    "epic-close": (v_epic_close, ("slug", "issue", "body", "reason"), (), True),
     "checks": (v_checks, ("slug", "sha"), (), True),
     "required-checks": (v_required_checks, ("slug", "base"), (), True),
     "mergeable": (v_mergeable, ("slug", "pr"), (), True),

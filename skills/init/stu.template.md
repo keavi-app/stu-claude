@@ -41,6 +41,14 @@ cleanup_command:
 # Cleanup disposable: comma-separated names of ignored build-output directories the sweep may delete with
 # a merged worktree (it already knows common ones such as node_modules and build). Blank adds none:
 cleanup_disposable:
+# Epic label: the forge label your issue epics carry (e.g. epic). Setting it lets the fleet sweep close an
+# epic whose sub-issues are all closed (quiet for 6 hours, no keep-open label; an epic you reopen, or label
+# keep-open, stays open for good) and report open issues of the
+# last 7 days that have no parent epic. Blank leaves both off:
+epic_label:
+# Issue project: the forge project board new issues belong on (its title or number). With epic_label set, the
+# sweep also reports recent issues not on it. Blank skips the board test:
+issue_project:
 # Extra issue-search qualifiers /stu:fix-campaign's triage filter appends (e.g. -label:wontfix):
 triage_extra:
 # More ci_* keys, all optional; a blank or absent key means derive (defaults shown):
@@ -102,7 +110,7 @@ keys above are optional. A section
 that answers a question for one repo only is written `## <id> @<name>` (for example
 `## verification-commands @lib`), where <name> is a row; the unsuffixed section belongs to the
 home row. completion-mode, stop-condition-2, deep-pass-model and judgment-model are family-only and cannot take
-an `@<name>` suffix, and the keys owner, project, run_home, merge_lock, fleet_max_lanes, owner_hold, quota_command, cleanup_command, cleanup_disposable and triage_extra stay in the
+an `@<name>` suffix, and the keys owner, project, run_home, merge_lock, fleet_max_lanes, owner_hold, quota_command, cleanup_command, cleanup_disposable, epic_label, issue_project and triage_extra stay in the
 frontmatter, never on a row.
 -->
 

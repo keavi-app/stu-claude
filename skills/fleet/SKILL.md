@@ -240,7 +240,7 @@ live agent: stop it (operation 5) and retry.
   notify, operation 7), then run `stu-fleet report <program path> --sent <id>` with the id on its
   `batch:` line. An id the script does not recognise is refused (13): run `report` again. Never
   retell a landing or a limit yourself, and never send a brief, a refusal or a question outside
-  the report. The text lists what landed, what limits were hit (including the hourly sweep's findings: stuck PRs, a growing ledger inbox, worktrees kept, a cleanup that keeps failing; you take no action on them and run no sweep step), and `Open for you`: one numbered
+  the report. The text lists what landed, what limits were hit (including the hourly sweep's findings: stuck PRs, a growing ledger inbox, worktrees kept, a cleanup that keeps failing, epics it closed, unfiled issues; you take no action on them and run no sweep step), and `Open for you`: one numbered
   list of every open ask, numbers permanent (`Q3` stays `Q3`), the first ask in full and the rest
   by title. `brief <slug>` and `stu-fleet brief` still print a run's rulings; the report carries
   that brief as one ask, and its items (`1`, `2`) are that run's own numbers.

@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.29
+
+- Fleet sweep closes finished issue epics and reports unfiled issues. Set the new `epic_label` Stu
+  config key (and optionally `issue_project`, the board new issues belong on) to turn it on. An open
+  epic whose sub-issues are all closed, with nothing moving on it for 6 hours and no `keep-open`
+  label, gets a comment and is closed as completed (at most 10 a sweep); the report says
+  `Epics closed: #a, #b` so you can reopen one. Open issues from the last 7 days with no parent epic,
+  or off the board, are reported once as `Unfiled issues: <n>`. New `stu-forge` verbs: `epics`,
+  `unfiled`, `epic-close`. Reopening a closed epic, or labelling it `keep-open`, keeps it open for good:
+  the sweep never closes an epic a person reopened or one it has already commented on. Each epic is read
+  again just before it is commented on, and closes as not planned when no sub-issue was completed.
+
 ## 0.2.28
 
 - Fleet wave cleanup. `stu-fleet report` starts `stu-fleet sweep` in the background at most hourly.

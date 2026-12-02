@@ -236,7 +236,7 @@ binding yet.
 The coordinator relaunches a supervisor that stopped with units left, holds starts and relaunches
 once the cycle budget is spent or `Stop at:` has passed, and stops relaunching a run whose last two
 launches closed no unit. A run that parks questions is drafted by a settler, batched into one
-brief, answered in a line and requeued. The coordinator tells you only what `stu-fleet report` prints: what landed, limits hit, and a numbered list of what is open for you. Each hour `report` also starts a sweep that removes merged worktrees of finished runs (behind strict safety tests) and reports stuck PRs, a growing ledger inbox and what it kept. Treat it as a way to try the shape, not a
+brief, answered in a line and requeued. The coordinator tells you only what `stu-fleet report` prints: what landed, limits hit, and a numbered list of what is open for you. Each hour `report` also starts a sweep that removes merged worktrees of finished runs (behind strict safety tests) and reports stuck PRs, a growing ledger inbox and what it kept. With an `epic_label` in your Stu config it also closes finished issue epics and reports recent issues that have no parent epic. Treat it as a way to try the shape, not a
 replacement for starting runs yourself.
 
 ## Coming from a copied install

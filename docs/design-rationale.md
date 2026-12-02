@@ -829,3 +829,10 @@ closed-out runs recorded, behind a list of tests that each fail closed: the shar
 other sessions' work, and `git worktree remove` deletes ignored files too. It reports the rest
 (stuck PRs, the ledger, what it kept, its own failures) through the quiet report rather than acting,
 because those need the owner's judgment.
+
+In the same trial the owner closed finished issue epics and filed orphan issues by hand several times,
+and counted twelve issues with no epic or board at one point. The sweep now closes an epic only when
+every sub-issue is closed, nothing moved for 6 hours (so it never races a session still adding
+sub-issues) and nobody marked it `keep-open`; it comments before closing so a close is never silent,
+and a read that cannot be completed closes nothing. Unfiled issues are only reported, because choosing
+an epic is a judgment.

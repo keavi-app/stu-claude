@@ -26,7 +26,10 @@ command that prints the week's usage as `seven_day: N% resets ...`, default empt
 as `QUOTA_COMMAND`; `cleanup_command` (a command the fleet sweep runs from the run home, never the main checkout, when
 free disk is below the program's floor, default empty; family-only) as `CLEANUP_COMMAND`;
 `cleanup_disposable` (comma-separated names of ignored directories the sweep may delete as
-build output; an ignored file always keeps the worktree, default empty; family-only) as `CLEANUP_DISPOSABLE`.
+build output; an ignored file always keeps the worktree, default empty; family-only) as `CLEANUP_DISPOSABLE`; `epic_label` (the forge label the project's issue epics carry; setting it turns on
+the fleet sweep's epic closing and unfiled-issue report, default empty = off; family-only) as `EPIC_LABEL`;
+`issue_project` (the forge project board new issues belong on, a title or number; default empty = no board
+test; family-only) as `ISSUE_PROJECT`.
 HTML comments in a section (the template's /stu:init questions) are not part of its body.
 A flat config (no table) is a family of one; every row key may sit in its frontmatter.
 """
@@ -54,7 +57,7 @@ CI_KINDS = ("aggregator", "list", "none")
 FAMILY_ONLY_KEYS = ("run_home", "project", "owner", "triage_extra", "completion_mode",
                     "stop_condition_2", "deep_pass_model", "judgment_model", "merge_lock",
                     "fleet_max_lanes", "owner_hold", "quota_command", "cleanup_command",
-                    "cleanup_disposable")
+                    "cleanup_disposable", "epic_label", "issue_project")
 FAMILY_ONLY_SECTIONS = ("completion-mode", "stop-condition-2", "deep-pass-model",
                        "judgment-model")
 OWNER_HOLDS = ("owner-only", "any-question", "none")
@@ -811,6 +814,8 @@ def _resolve(cwd, require_config, repo, forge_lookup, full):
     out["QUOTA_COMMAND"] = (fm.get("quota_command") or "").strip()
     out["CLEANUP_COMMAND"] = (fm.get("cleanup_command") or "").strip()
     out["CLEANUP_DISPOSABLE"] = (fm.get("cleanup_disposable") or "").strip()
+    out["EPIC_LABEL"] = (fm.get("epic_label") or "").strip()
+    out["ISSUE_PROJECT"] = (fm.get("issue_project") or "").strip()
     ci = {}
     if home:
         ci.update((k, v) for k, v in fm.items() if k.startswith("ci_") and len(k) > 3)
