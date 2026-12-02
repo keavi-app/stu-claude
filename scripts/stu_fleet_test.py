@@ -3153,6 +3153,7 @@ def test_check_idle():
     rc, out, nonces = start_check("issue-3")
     rc, out, err = pfleet("board", "idle", PROG, "--run", "issue-3")
     check("idle on a checking run takes the check back", (rc, "state: check" in out[0], "nonce: none" in out[0]), (0, True, True))
+    check("idle on a checking run takes no actuals", [l for l in out if l.startswith("actuals")], [])
     rc, out, nonces2 = start_check("issue-3")
     check("a new check gets a new nonce", nonces2[0] != nonces[0], True)
     rc, out, err = pfleet("board", "checked", PROG, "--run", "issue-3", "--nonce", nonces[0],
@@ -3224,6 +3225,10 @@ echo OK
     rc2, out2, err2 = pfleet("program", "check", pf, extra=env)
     check("the program it writes passes program check", rc2, 0)
     text = open(pf).read()
+    check("the program states the merge lock", "Merge lock: off" in text, True)
+    rc3, out3, _ = new("--issues", "8", "--name", "locked", STU_FLEET_MERGE_LOCK="on")
+    check("a configured merge lock is written to match", (rc3, "Merge lock: on" in open(
+        os.path.join(home, "runs", "locked", "program.md")).read()), (0, True))
     check("one run per open issue, each with its check field", [l for l in text.splitlines() if l.startswith("- issue-")] == [
         "- issue-%d: %s | after: none | resources: none | check: #%d" % (
             n, os.path.join(home, "handoffs", "%s-issue-%d-objective.md" % (stu_fleet.stamp(T0)[:10], n)), n)
@@ -3263,11 +3268,11 @@ echo OK
         os.path.exists(os.path.join(home, "handoffs", "%s-issue-14-objective.md" % stu_fleet.stamp(T0)[:10]))), (3, False, False))
     # an existing file refuses everything and removes only what this call made
     today = stu_fleet.stamp(T0)[:10]
-    keep = write(os.path.join(home, "handoffs", "%s-issue-22-objective.md" % today), "Run state: stopped — x\nkeep me\n")
+    keep = write(os.path.join(home, "handoffs", "%s-issue-22-objective.md" % today), "Run state: stopped — DONE: x\nkeep me\n")
     rc, out, err = new("--issues", "21,22", "--name", "clash")
     check("an existing objective refuses the whole command", (rc, os.path.exists(os.path.join(home, "runs", "clash", "program.md"))), (1, False))
     check("it leaves nothing it created and never touches the existing file", (
-        os.path.exists(os.path.join(home, "handoffs", "%s-issue-21-objective.md" % today)), open(keep).read()), (False, "Run state: stopped — x\nkeep me\n"))
+        os.path.exists(os.path.join(home, "handoffs", "%s-issue-21-objective.md" % today)), open(keep).read()), (False, "Run state: stopped — DONE: x\nkeep me\n"))
     pf2 = os.path.join(home, "runs", "taken", "program.md")
     os.makedirs(os.path.dirname(pf2))
     write(pf2, "mine\n")
@@ -3298,11 +3303,22 @@ echo OK
     check("an unreadable program is named and the rest carry on", (rc, "could not read %s; its check lines were not considered" % bad in out), (0, True))
     # a dated objective for the issue names the file and the reason
     clash = os.path.join(home, "handoffs", "%s-issue-81-objective.md" % today)
-    write(clash, "Run state: stopped - x\n")
+    write(clash, "Run state: stopped — DONE: x\n")
     rc, out, err = new("--issues", "81", "--name", "fifth")
     msg = " ".join(out + err) if isinstance(err, list) else " ".join(out) + err
     check("a second same-day objective is refused in plain words", (
         rc, clash in msg, "second objective the same day" in msg), (1, True, True))
+    # which existing objectives keep their issue claimed
+    for n, st in ((101, "stopped \u2014 BLOCKED: x"), (102, "settled"), (103, "waiting-on-human"),
+                  (104, "running"), (105, "fleet-relaunch 2026-01-01"), (106, "stopped \u2014 DONE: x")):
+        write(os.path.join(home, "handoffs", "2020-01-01-issue-%d-objective.md" % n), "Run state: %s\n" % st)
+    held_prog = os.path.join(home, "runs", "heldrow", "program.md")
+    os.makedirs(os.path.dirname(held_prog))
+    o107 = write(os.path.join(home, "handoffs", "2020-01-01-issue-107-objective.md"), "Run state: stopped \u2014 DONE: x\n")
+    write(held_prog, HEADER + "\n## Runs\n- issue-107: %s | after: none | resources: none\n" % o107)
+    claimed = stu_fleet.plain_claimed(home)
+    check("only a stopped DONE objective frees its issue", sorted(n for n in range(101, 108) if n in claimed),
+          [101, 102, 103, 104, 105, 107])
     # a run dir that already holds files is refused and kept
     held_dir = os.path.join(home, "runs", "sixth")
     os.makedirs(held_dir)

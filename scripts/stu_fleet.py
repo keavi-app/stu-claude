@@ -1750,10 +1750,12 @@ def plain_name(nums):
 
 
 def plain_claimed(run_home, programs_skip=None):
-    """-> {issue number: where} for issues another run already holds: an objective under handoffs/
-    whose `Run state:` is not stopped or settled, or a `check: #<n>` run of another program whose
-    board row is not done."""
-    held, dropped, progs = {}, set(), []
+    """-> {issue number: where} for issues another run already holds. An objective under handoffs/
+    frees its issue only when its run is finished (`Run state: stopped` with a DONE line) or never
+    started (a check stop: done, no launches, `check:` stop). Any other state, or any program board
+    row for that objective that is not done, keeps the issue claimed. A `check: #<n>` run of
+    another program whose board row is not done also holds its issue."""
+    held, dropped, live, progs = {}, set(), set(), []
     for path in sorted(glob.glob(os.path.join(run_home, "runs", "*", "program.md"))):
         try:
             prog = load_program(path)
@@ -1762,20 +1764,25 @@ def plain_claimed(run_home, programs_skip=None):
             continue
         board = {b["slug"]: b for b in effective_board(prog)}
         progs.append((path, prog, board))
-        for r in prog["runs"]:  # a run that never started holds nothing
+        for r in prog["runs"]:
             b = board[r["slug"]]
-            if b["state"] == "done" and b["launches"] == 0 and b["stop"].startswith("check:"):
-                dropped.add(os.path.abspath(r["objective"]))
+            obj = os.path.abspath(r["objective"])
+            if b["state"] != "done":
+                live.add(obj)
+            elif b["launches"] == 0 and b["stop"].startswith("check:"):
+                dropped.add(obj)  # a run that never started holds nothing
     for path in sorted(glob.glob(os.path.join(run_home, "handoffs", "*-issue-*-objective.md"))):
-        if os.path.abspath(path) in dropped:
-            continue
+        ap = os.path.abspath(path)
         m = re.search(r"-issue-([0-9]+)-objective\.md$", path)
         try:
             text = open(path, encoding="utf-8").read()
         except OSError:
             continue
-        st = re.search(r"(?m)^Run state:\s*(\S+)", text)
-        if m and not (st and st.group(1).lower().startswith(("stopped", "settled"))):
+        if not m:
+            continue
+        st = re.search(r"(?m)^Run state:\s*(.*)$", text)
+        finished = bool(st and st.group(1).lower().startswith("stopped") and "DONE" in st.group(1))
+        if ap in live or not (ap in dropped or finished):
             held.setdefault(int(m.group(1)), path)
     for path, prog, board in progs:
         for r in prog["runs"]:
@@ -1865,7 +1872,8 @@ def program_new(a):
     today = stamp()[:10]
     ddir = os.path.join(run_home, "runs", name)
     ppath = os.path.join(ddir, "program.md")
-    header = [("Owner", owner, False), ("Settle mode", "draft", False)]
+    header = [("Owner", owner, False), ("Settle mode", "draft", False),
+              ("Merge lock", os.environ.get("STU_FLEET_MERGE_LOCK") or cfg.get("MERGE_LOCK") or "off", False)]
     quota_default = bool(quota_command())
     for flag, key, _rx, _shape in LIMIT_FLAGS:
         if flag in given:
@@ -2317,6 +2325,7 @@ def cmd_board(sub, a):
         board = effective_board(prog)
         b = [x for x in board if x["slug"] == run["slug"]][0]
         nonce = None
+        idle_check = False
         if sub == "launch":
             if b["state"] != "queued":
                 why = {"live": "never two supervisors on one unit list",
@@ -2371,6 +2380,7 @@ def cmd_board(sub, a):
                 return rc
         elif sub == "idle" and b["state"] == "checking":
             b["state"], b["nonce"] = "check", "none"
+            idle_check = True  # no supervisor ran, so there are no actuals to take
         elif sub == "idle":
             if b["state"] != "live":
                 return refuse(EXIT_BOARD, "fleet-board: %s is %s, not live; nothing is idle" % (
@@ -2415,7 +2425,7 @@ def cmd_board(sub, a):
             if rc:
                 return rc
         entry = None
-        if sub in ("record", "idle"):
+        if sub in ("record", "idle") and not idle_check:
             entry = take_actuals(run["slug"], b)
         st.write(board)
         print(board_line(b))

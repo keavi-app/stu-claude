@@ -217,9 +217,12 @@ def v_issue_info(a):
     state = str(doc.get("state") or "").lower()
     if state not in ("open", "closed"):
         raise Fail("forge", "unknown issue state %r" % doc.get("state"))
+    title = _clean(doc.get("title") or "")
+    if not title:
+        raise Fail("forge", "issue has no title")
     return ["STATE " + state,
             "PULL " + ("yes" if "pull_request" in doc else "no"),
-            "TITLE " + _clean(doc.get("title") or "")]
+            "TITLE " + title]
 
 
 RUN_ID = re.compile(r"/actions/runs/([0-9]+)")

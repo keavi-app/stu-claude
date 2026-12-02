@@ -152,6 +152,10 @@ def test_issue_info():
     check("issue_info_missing", (rc, errcls(lines)), (3, "not-found"))
     rc, lines, _, _ = forge(["issue-info", "--slug", S, "--issue", "x"])
     check("issue_info_bad_number", (rc, errcls(lines)), (3, "usage"))
+    for label, doc in (("missing", {"state": "open"}), ("null", {"state": "open", "title": None}),
+                       ("empty", {"state": "open", "title": "  "})):
+        rc, lines, _, _ = forge(["issue-info", "--slug", S, "--issue", "7"], {key: {"json": doc}})
+        check("issue_info_%s_title_is_an_error" % label, (rc, errcls(lines)), (3, "forge"))
 
 
 def test_checks():

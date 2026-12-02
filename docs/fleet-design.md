@@ -479,7 +479,10 @@ nothing itself. Design: `docs/superpowers/specs/2026-12-02-fleet-epic-cleanup-de
 (`stu-forge issue-info`), writes `RUN_HOME/runs/<name>/program.md` and one objective per issue
 (`Mode: plain`, one unit, cap 4, nothing from the issue body), and prints the first reply. Every file
 is created exclusively; a closed issue, a pull request, a missing issue or one already in another run
-gets no run and a line under `## Excluded`. Unstated limits get defaults, marked as such.
+gets no run and a line under `## Excluded`. An existing objective frees its issue only when its run
+stopped with a DONE line or never started; any other state, or a board row not done, keeps it claimed.
+The program carries a `Merge lock:` line matching the config's `merge_lock`. Unstated limits get
+defaults, marked as such.
 
 A Runs line may carry `| check: #<n>`. That run starts in board state `check`, not `queued`. `next`
 prints `check <slug> — issue #<n> | model: sonnet` (a fixed constant, the verifier's routing model);
