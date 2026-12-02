@@ -139,6 +139,21 @@ def test_pr_info():
     check("pr_info_without_updated_is_an_error", (rc, errcls(lines)), (3, "forge"))
 
 
+def test_issue_info():
+    key = "api repos/%s/issues/7" % S
+    rc, lines, _, _ = forge(["issue-info", "--slug", S, "--issue", "7"],
+                            {key: {"json": {"state": "open", "title": "Fix  the\tthing"}}})
+    check("issue_info", (rc, lines), (0, ["STATE open", "PULL no", "TITLE Fix the thing", "OK"]))
+    rc, lines, _, _ = forge(["issue-info", "--slug", S, "--issue", "7"],
+                            {key: {"json": {"state": "closed", "title": "x", "pull_request": {}}}})
+    check("issue_info_pull", (rc, lines[:2]), (0, ["STATE closed", "PULL yes"]))
+    rc, lines, _, _ = forge(["issue-info", "--slug", S, "--issue", "7"],
+                            {key: {"rc": 1, "stderr": "gh: Not Found (HTTP 404)"}})
+    check("issue_info_missing", (rc, errcls(lines)), (3, "not-found"))
+    rc, lines, _, _ = forge(["issue-info", "--slug", S, "--issue", "x"])
+    check("issue_info_bad_number", (rc, errcls(lines)), (3, "usage"))
+
+
 def test_checks():
     runs = [cr(1, "build / unit"), cr(2, "lint", "failure"), cr(3, "e2e", None, "in_progress"),
             cr(4, "docs", "skipped"), cr(5, "opt", "neutral")]
@@ -670,7 +685,7 @@ def test_epic_close():
 
 
 USAGE = {
-    "pr-state": [], "pr-info": [], "checks": [], "required-checks": [], "mergeable": [], "repo-settings": [],
+    "pr-state": [], "pr-info": [], "issue-info": [], "checks": [], "required-checks": [], "mergeable": [], "repo-settings": [],
     "merge-at": [], "arm": [], "disarm": [], "claim-state": [], "workflow-runs": [], "run-head": [],
     "run-jobs": [], "rerun-failed": [], "push-if-base-equals": [], "landed": [], "tag-for": [],
     "next-version": [], "tag-create": [], "gate-preflight": [], "default-branch": [],
@@ -694,7 +709,7 @@ def test_terminal_lines():
     check("unmatched gh is a forge error", (rc, errcls(lines)), (3, "forge"))
 
 
-for t in (test_pr_state, test_pr_info, test_checks, test_required, test_mergeable_and_settings, test_merge_arm,
+for t in (test_pr_state, test_pr_info, test_issue_info, test_checks, test_required, test_mergeable_and_settings, test_merge_arm,
           test_disarm_claim, test_runs, test_push, test_landed, test_tags, test_preflight, test_misc,
           test_terminal_lines, test_epics, test_unfiled, test_epic_close):
     t()
