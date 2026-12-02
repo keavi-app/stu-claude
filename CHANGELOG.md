@@ -9,6 +9,9 @@
   `checking`, `board check-start`, `board checked`): a held or fixed issue is reported once as
   `Not started:` and can be started with one word. Nothing from an issue body reaches an objective.
   An objective written for a run, never run before, starts at cycle 1 with no premise check.
+  A check obeys `Stop at:` and the cycle budget; `board requeue` refuses a run stopped at its check;
+  an owner drop reports as `Not started: #n (dropped by you)`; `program new` names an unreadable
+  program, refuses a same-day objective for an issue and a run directory that already holds files.
 
 ## 0.2.29
 

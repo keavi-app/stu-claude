@@ -3100,7 +3100,18 @@ def test_check_owner_go_and_drop():
     rc, out, err = pfleet("board", "checked", PROG, "--run", "issue-8", "--owner", "drop", "--line", "drop it")
     row = board_row("issue-8")
     check("an owner drop leaves the run done with its check stop and the objective untouched", (
-        rc, "state: done" in row, "stop: check: unclear" in row, open(o2, "rb").read()), (0, True, True, before))
+        rc, "state: done" in row, "stop: check: dropped by you" in row, open(o2, "rb").read()), (0, True, True, before))
+    # an owner-state check stop is answered, never requeued
+    o5 = rulings_objective("cq")
+    cprogram([("issue-6", o5, "none", 6)])
+    rc, out, nonces = start_check("issue-6")
+    pfleet("board", "checked", PROG, "--run", "issue-6", "--nonce", nonces[0],
+           "--return", verdict_file("PREMISE VACUOUS: unclear\n"))
+    rc, out, err = pfleet("board", "requeue", PROG, "--run", "issue-6")
+    check("requeue of a run stopped at its check is refused and names checked", (
+        rc, "board checked --owner" in out[0], "state: owner" in board_row("issue-6")), (13, True, True))
+    rc, out, err = pfleet("board", "launch", PROG, "--run", "issue-6")
+    check("launch of it names checked, not requeue", (rc, "board checked --owner" in out[0], "requeue" in out[0]), (13, True, False))
     # a run that ever launched is not "not started", whatever its stop says
     o4 = rulings_objective("cl4")
     cprogram([("issue-4", o4, "none", 4)], tail="\n## Fleet board\n" + brd(
@@ -3137,6 +3148,27 @@ def test_check_budget_and_holds():
     check("next holds a check while disk is below its floor", out[0].startswith("wait issue-3"), True)
 
 
+def test_check_idle():
+    cprogram([("issue-3", rulings_objective("bi"), "none", 3)])
+    rc, out, nonces = start_check("issue-3")
+    rc, out, err = pfleet("board", "idle", PROG, "--run", "issue-3")
+    check("idle on a checking run takes the check back", (rc, "state: check" in out[0], "nonce: none" in out[0]), (0, True, True))
+    rc, out, nonces2 = start_check("issue-3")
+    check("a new check gets a new nonce", nonces2[0] != nonces[0], True)
+    rc, out, err = pfleet("board", "checked", PROG, "--run", "issue-3", "--nonce", nonces[0],
+                          "--return", verdict_file("PREMISE HOLDS\n"))
+    check("the old check's return is refused", (rc, "state: checking" in board_row("issue-3")), (13, True))
+
+
+def test_check_limits():
+    cprogram([("issue-3", rulings_objective("bl"), "none", 3)],
+             header=HEADER + "Stop at: 2023-11-14T00:00:00+00:00\n")
+    rc, out, err = pfleet("next", PROG)
+    check("a check obeys Stop at in next", out[0], "owner issue-3 \u2014 stop at 2023-11-14T00:00:00+00:00 passed")
+    rc, out, err = pfleet("board", "check-start", PROG, "--run", "issue-3")
+    check("check-start obeys Stop at", (rc, "stop at" in out[0], "state: check" in board_row("issue-3")), (13, True, True))
+
+
 def test_check_report():
     o = rulings_objective("rn")
     cprogram([("issue-4", o, "none", 4), ("issue-5", rulings_objective("rm"), "none", 5),
@@ -3159,7 +3191,7 @@ def test_check_report():
     pfleet("board", "checked", PROG, "--run", "issue-5", "--owner", "drop", "--line", "drop it")
     rc, out4, err = pfleet("report", PROG)
     check("a dropped run reports once as Not started", [x for x in out4 if x.startswith("Not started")],
-          ["Not started: #5 (the issue does not say which screen); say go to start it."])
+          ["Not started: #5 (dropped by you)"])
 
 
 def test_program_new():
@@ -3253,6 +3285,37 @@ echo OK
     write(other, HEADER + "\n## Runs\n- issue-51: %s | after: none | resources: none | check: #51\n" % rulings_objective("h51"))
     rc, out, err = new("--issues", "51,52", "--name", "second")
     check("an issue checked in another program is already in a run", ('#51 "Issue 51": not started, already in another run' in out, rc), (True, 0))
+    done_prog = os.path.join(home, "runs", "rel", "program.md")
+    os.makedirs(os.path.dirname(done_prog))
+    write(done_prog, HEADER + "\n## Runs\n- issue-61: %s | after: none | resources: none | check: #61\n" % rulings_objective("h61")
+          + "\n## Fleet board\n" + brd("issue-61", "done", p="check: STALE x") + "\n" + FLEET0 + "\n")
+    rc, out, err = new("--issues", "61", "--name", "third")
+    check("a done check releases its issue", (rc, '#61 "Issue 61": checking' in out), (0, True))
+    # an unreadable program is named, not skipped silently
+    bad = os.path.join(home, "runs", "broken", "program.md")
+    os.makedirs(bad)
+    rc, out, err = new("--issues", "71", "--name", "fourth")
+    check("an unreadable program is named and the rest carry on", (rc, "could not read %s; its check lines were not considered" % bad in out), (0, True))
+    # a dated objective for the issue names the file and the reason
+    clash = os.path.join(home, "handoffs", "%s-issue-81-objective.md" % today)
+    write(clash, "Run state: stopped - x\n")
+    rc, out, err = new("--issues", "81", "--name", "fifth")
+    msg = " ".join(out + err) if isinstance(err, list) else " ".join(out) + err
+    check("a second same-day objective is refused in plain words", (
+        rc, clash in msg, "second objective the same day" in msg), (1, True, True))
+    # a run dir that already holds files is refused and kept
+    held_dir = os.path.join(home, "runs", "sixth")
+    os.makedirs(held_dir)
+    write(os.path.join(held_dir, "report.json"), "{}\n")
+    rc, out, err = new("--issues", "91", "--name", "sixth")
+    check("a run dir with old state is refused and left", (
+        rc, os.path.exists(os.path.join(held_dir, "report.json")),
+        os.path.exists(os.path.join(home, "handoffs", "%s-issue-91-objective.md" % today))), (1, True, False))
+    # a failed call does not remove a run dir it did not create
+    keepdir = os.path.join(home, "runs", "seventh")
+    os.makedirs(keepdir)
+    rc, out, err = new("--issues", "92", "--name", "seventh", "--quota", "60")
+    check("a failed call leaves an existing empty run dir", (rc, os.path.isdir(keepdir)), (1, True))
 
 
 for t in (test_no_file_means_no_hold, test_lock_take_basics, test_hold_refuses_take,
@@ -3270,7 +3333,7 @@ for t in (test_no_file_means_no_hold, test_lock_take_basics, test_hold_refuses_t
           test_standing_limits_check, test_quota_cap_and_disk_floor, test_fable_cap_and_models,
           test_free_gb_without_a_config, test_set_limit_undo_on_error,
           test_quota_reading_fails, test_set_limit, test_quiet_report, test_quiet_report_asks, test_quiet_report_fixes, test_sweep_report, test_sweep_epics,
-          test_check_states, test_check_verdicts, test_check_owner_go_and_drop, test_check_budget_and_holds, test_check_report,
+          test_check_states, test_check_verdicts, test_check_owner_go_and_drop, test_check_budget_and_holds, test_check_limits, test_check_report, test_check_idle,
           test_program_new):
     t()
 

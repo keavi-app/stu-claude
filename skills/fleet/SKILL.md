@@ -310,6 +310,9 @@ live agent: stop it (operation 5) and retry.
 - `owner <slug> — <stop>` from the board: a stop that goes straight to the owner (conditions 4,
   7, 8, 9 and 11 of the run skill, or a wait on a merge, tag or approval). Send it to the owner
   as it is. Never relaunch it and never settle around it.
+  The exception is `owner <slug> — check: ...`: that run has not started, and `board requeue` and
+  `board launch` refuse it (13). It leaves only by the owner's word, through
+  `stu-fleet board checked <program path> --run <slug> --owner go|drop --line <their words>`.
 - `relaunch <slug> — <stop>`: an instruction. Run
   `stu-fleet board relaunch <program path> --run <slug>`; it re-checks the limits under its lock,
   writes `Run state: fleet-relaunch <date>` into the objective (you never write the objective),

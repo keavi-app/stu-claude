@@ -1602,7 +1602,9 @@ def decide(prog, board, cap, lim):
         if hold:
             out.append((slug,) + hold)
         elif b["state"] == "check":
-            if standing_holds(lim):
+            if limit_text(lim):
+                out.append((slug, "owner", limit_text(lim)))
+            elif standing_holds(lim):
                 out.append((slug, "wait", standing_holds(lim)[0]))
             else:
                 out.append((slug, "check", "issue #%d" % r["check"]))
@@ -1756,6 +1758,7 @@ def plain_claimed(run_home, programs_skip=None):
         try:
             prog = load_program(path)
         except (Fail, OSError):
+            print("could not read %s; its check lines were not considered" % path)
             continue
         board = {b["slug"]: b for b in effective_board(prog)}
         progs.append((path, prog, board))
@@ -1885,6 +1888,15 @@ def program_new(a):
         lines += ["", "## Excluded"] + ["- #%d%s: %s" % (n, ' "%s"' % t if t else "", why)
                                          for n, t, why in excluded]
     text = "\n".join(lines) + "\n"
+    for opath, _t in objs:
+        if os.path.exists(opath):
+            raise Fail(EXIT_INVALID, "%s already exists: that issue already has an objective dated "
+                                     "today, and the same issue cannot get a second objective the "
+                                     "same day; nothing was written" % opath)
+    if os.path.isdir(ddir) and os.listdir(ddir):
+        raise Fail(EXIT_INVALID, "%s already holds files; a new program there would inherit their "
+                                 "report and settle state; nothing was written (use --name)" % ddir)
+    made_dir = not os.path.exists(ddir)
     created = []
     try:
         os.makedirs(ddir, exist_ok=True)
@@ -1904,10 +1916,11 @@ def program_new(a):
                 os.unlink(p)
             except OSError:
                 pass
-        try:
-            os.rmdir(ddir)  # only if this call left it empty
-        except OSError:
-            pass
+        if made_dir:
+            try:
+                os.rmdir(ddir)  # only a directory this call created
+            except OSError:
+                pass
         raise
     print("program: %s" % ppath)
     for n, title in runs:
@@ -2182,7 +2195,7 @@ def record_checked(a, run, b):
                                       "go or drop is only for a run not started" % (
                                           name, b["state"], b["launches"], b["stop"]))
         if a["owner"] == "drop":
-            b["state"] = "done"
+            b["state"], b["stop"] = "done", "check: dropped by you"
             return 0
         words = " ".join(a["line"].split())
         ruling = "%s %s (by: owner)\n" % (stamp()[:10], words)
@@ -2309,7 +2322,9 @@ def cmd_board(sub, a):
                 why = {"live": "never two supervisors on one unit list",
                        "done": "a done run is not launched again",
                        "relaunch": "a relaunch goes through board relaunch",
-                       "settle": "requeue it first", "owner": "requeue it first",
+                       "settle": "requeue it first",
+                       "owner": ("answer it with board checked --owner go|drop"
+                                 if b["stop"].startswith("check:") else "requeue it first"),
                        "check": "its check has not run", "checking": "its check is running"}[b["state"]]
                 return refuse(EXIT_BOARD, "fleet-board: %s is %s, not queued; %s" % (
                     run["slug"], b["state"], why))
@@ -2373,6 +2388,10 @@ def cmd_board(sub, a):
             b["draft"], b["written"] = "none", []
             loop_guard(run, b)
         elif sub == "requeue":
+            if b["state"] == "owner" and b["stop"].startswith("check:"):
+                return refuse(EXIT_BOARD, "fleet-board: %s stopped at its check (%s); requeue would "
+                                          "skip the owner's answer; use board checked --owner go|drop "
+                                          "--line TEXT" % (run["slug"], b["stop"]))
             if b["state"] not in ("settle", "relaunch", "owner"):
                 return refuse(EXIT_BOARD, "fleet-board: %s is %s; only settle, relaunch or "
                                           "owner can be requeued" % (run["slug"], b["state"]))
@@ -3593,8 +3612,10 @@ def run_items(slug, facts, state, stop="none"):
 def not_started_text(run, stop):
     """The report sentence for a run whose check kept it from starting."""
     line = re.sub(r"^check: (?:(?:STALE|WRONG) )?", "", stop).strip().rstrip(".")
-    return "Not started: %s (%s); say go to start it." % (
-        "#%d" % run["check"] if run.get("check") else run["slug"], line)
+    who = "#%d" % run["check"] if run.get("check") else run["slug"]
+    if line == "dropped by you":
+        return "Not started: %s (dropped by you)" % who
+    return "Not started: %s (%s); say go to start it." % (who, line)
 
 
 def brief_asks_text(run, b, d):

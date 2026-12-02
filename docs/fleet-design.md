@@ -489,8 +489,8 @@ and `WRONG` end it `done` with stop `check: ...`, reported once as `Not started:
 `Done:`. `VACUOUS`, `UNVERIFIED` or no verdict is a numbered ask. `board checked --owner go|drop`
 overrides, only for a run with no launches and a `check:` stop; `go` writes the owner's words to the
 objective's rulings through the script. A run that never started does not release its `after:`
-dependents (they go to the owner) and its cap does not count in a sum-of-caps budget. A drop keeps
-the `check:` stop and is reported once. Checks never wait on each other, and verifier text is never
+dependents (they go to the owner) and its cap does not count in a sum-of-caps budget. A drop sets the stop to
+`check: dropped by you` and is reported once, with no offer to start it. `requeue` refuses a run stopped at its check; use `checked --owner`. A check obeys `Stop at:` and the cycle budget like any dispatch. Checks never wait on each other, and verifier text is never
 written into an objective.
 
 ## Merge hold and lock
