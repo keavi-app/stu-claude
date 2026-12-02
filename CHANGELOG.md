@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.28
+
+- Fleet wave cleanup. `stu-fleet report` starts `stu-fleet sweep` in the background at most hourly.
+  The sweep removes the worktrees that a finished run's handoff lists once their PR has merged and
+  every safety test passes (never forced, no prune, no branch deletion), and tells the owner, once
+  each, about stuck PRs, a growing ledger inbox, worktrees it kept and a cleanup that keeps failing.
+  Below the `Disk floor:` it runs the new `cleanup_command` Stu config key; `cleanup_disposable`
+  names more ignored files a removal may delete. `stu-forge pr-info` reads a PR's state and head.
+
 ## 0.2.27
 
 - Fleet quiet report. The fleet coordinator now tells the owner only what the new `stu-fleet report`

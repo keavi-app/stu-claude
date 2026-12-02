@@ -2758,6 +2758,114 @@ def test_quiet_report_fixes():
         rc, [x for x in out if x.startswith("Q")], "verdict words here" in out), (0, ["Q1. Design choice: d1"], True))
 
 
+def sweep_state(**kw):
+    sys.path.insert(0, HERE)
+    import fleet_sweep
+    st = fleet_sweep.empty_state()
+    st.update(kw)
+    fleet_sweep.save_state(PROG + ".sweep.json", st)
+
+
+def test_sweep_report():
+    o = objective("sw")
+    program([("alpha", o, "none", "none")], tail="\n## Fleet board\n" + brd("alpha", "live", c=1, l=1) + "\n")
+    for p in (".sweep.json", ".report.json", ".sweep.lock", ".sweep.log"):
+        if os.path.exists(PROG + p):
+            os.remove(PROG + p)
+    check("no sweep state, no sweep items", rep()[1], ["report: nothing"])
+    sweep_state(stuck=[11, 12], stuck_gen=1, ledger=420, ledger_bucket=4, ledger_gen=1, finished=T0,
+                kept={"w1": {"t": T0 - 8 * 86400, "kind": "a"}, "w2": {"t": T0 - 9 * 86400, "kind": "b"}},
+                kept_count=2, kept_gen=1, errors={"forge: auth": 3})
+    rc, out, err = rep()
+    lim = [x for x in out if x.startswith("Limits:")]
+    check("stuck, ledger, kept and failing items show once", (
+        len(lim), "Stuck PRs: 2 (#11, #12)" in lim[0], "Ledger inbox: 420 entries" in lim[0],
+        "Worktrees kept: 2 (1 with unpushed or uncommitted work, 1 PR closed unmerged)" in lim[0],
+        "Cleanup failing: forge: auth" in lim[0]), (1, True, True, True, True))
+    check("sweep items never push", "push: yes" in out, False)
+    out2 = rep()[1]
+    check("an unconfirmed batch replays them", (out2[0], lim[0] in out2), ("May repeat an earlier message.", True))
+    rep("--sent", batch_id(out2))
+    check("confirmed, they are silent", rep()[1], ["report: nothing"])
+    sweep_state(stuck=[], stuck_gen=1, ledger=420, ledger_bucket=4, ledger_gen=1, finished=T0)
+    check("cleared findings are quiet", rep()[1], ["report: nothing"])
+    sweep_state(stuck=[13], stuck_gen=2, ledger=420, ledger_bucket=4, ledger_gen=1, finished=T0)
+    check("a finding that returns is reported again", [x for x in rep()[1] if x.startswith("Limits:")],
+          ["Limits: Stuck PRs: 1 (#13)."])
+    os.remove(PROG + ".report.json")
+    os.remove(PROG + ".sweep.json")
+
+    # detached start, gated at 60 minutes, skipped when the lock is held, report never waits
+    marker = os.path.join(PDIR, "sweep-marker")
+    script = write(os.path.join(PDIR, "fake-sweep.sh"), "#!/bin/sh\necho \"$@\" > %s\nsleep 3\n" % marker)
+    os.chmod(script, 0o755)
+    ex = {"STU_FLEET_NO_SWEEP": "", "STU_FLEET_SWEEP_COMMAND": script}
+
+    def started():
+        for _ in range(40):
+            if os.path.exists(marker):
+                os.remove(marker)
+                return True
+            time.sleep(0.1)
+        return False
+    t = time.time()
+    rep(extra=dict(ex))
+    check("report starts the sweep when none ever ran, naming the program", started(), True)
+    check("report did not wait for the sweep", time.time() - t < 3, True)
+    sweep_state(finished=T0 - 30 * 60)
+    rep(extra=dict(ex))
+    check("a sweep that finished 30 minutes ago is not restarted", started(), False)
+    sweep_state(finished=T0 - 61 * 60)
+    rep(extra=dict(ex))
+    check("one that finished 61 minutes ago is", started(), True)
+    sys.path.insert(0, HERE)
+    import fleet_sweep
+    with fleet_sweep.SweepLock(PROG + ".sweep.lock") as lk:
+        rep(extra=dict(ex))
+        check("a held lock skips the start", (lk.held, started()), (True, False))
+    time.sleep(3.2)
+
+    # one end-to-end sweep: no worktrees, a ledger inbox, a lsof stub, the forge stub
+    ledger = os.path.join(PDIR, "ledger")
+    os.makedirs(ledger, exist_ok=True)
+    for i in range(3):
+        write(os.path.join(ledger, "e%d.md" % i), "x\n")
+    wt = os.path.join(PDIR, "worktrees")
+    os.makedirs(wt, exist_ok=True)
+    lsof = write(os.path.join(PDIR, "lsof.sh"), "#!/bin/sh\necho p1\necho n/\n")
+    os.chmod(lsof, 0o755)
+    os.remove(PROG + ".sweep.json") if os.path.exists(PROG + ".sweep.json") else None
+    rc, out, err = pfleet("sweep", PROG, extra={"STU_FLEET_LSOF": lsof, "STU_FLEET_WORKTREES_DIR": wt,
+                                                "STU_FLEET_LEDGER_DIR": ledger})
+    check("sweep runs end to end and says what it did", (rc, out[:1] and out[0].startswith("sweep: removed 0")), (0, True))
+    st = json.load(open(PROG + ".sweep.json"))
+    check("it records the ledger count and its finish time", (st["ledger"], st["finished"]), (3, T0))
+
+    # cleanup_command: below the floor, at most every 30 minutes, with a timeout
+    program([("alpha", o, "none", "none")], header=HEADER + "Disk floor: 100G\n",
+            tail="\n## Fleet board\n" + brd("alpha", "live", c=1, l=1) + "\n")
+    cm = os.path.join(PDIR, "cleanup-marker")
+    cscript = write(os.path.join(PDIR, "cleanup.sh"), "#!/bin/sh\necho x >> %s\n" % cm)
+    os.chmod(cscript, 0o755)
+    cex = {"STU_FLEET_LSOF": lsof, "STU_FLEET_WORKTREES_DIR": wt, "STU_FLEET_LEDGER_DIR": ledger,
+           "STU_FLEET_CLEANUP_COMMAND": cscript, "STU_FLEET_FREE_GB": "50"}
+    os.remove(PROG + ".sweep.json")
+    pfleet("sweep", PROG, extra=dict(cex))
+    pfleet("sweep", PROG, extra=dict(cex), now=T0 + 10 * 60)
+    check("the cleanup command runs once inside the 30 minute gap", len(open(cm).read().split()), 1)
+    pfleet("sweep", PROG, extra=dict(cex), now=T0 + 31 * 60)
+    check("and again after it", len(open(cm).read().split()), 2)
+    pfleet("sweep", PROG, extra=dict(cex, STU_FLEET_FREE_GB="500"), now=T0 + 90 * 60)
+    check("never when free disk is above the floor", len(open(cm).read().split()), 2)
+    slow = write(os.path.join(PDIR, "slow.sh"), "#!/bin/sh\nsleep 30\n")
+    os.chmod(slow, 0o755)
+    os.remove(PROG + ".sweep.json")
+    t = time.time()
+    pfleet("sweep", PROG, extra=dict(cex, STU_FLEET_CLEANUP_COMMAND=slow, STU_FLEET_CLEANUP_TIMEOUT="1"))
+    check("a cleanup command past its timeout is killed and recorded", (
+        time.time() - t < 15, "cleanup command timed out" in json.load(open(PROG + ".sweep.json"))["errors"]), (True, True))
+
+
 def report_dummy():
     return {"version": 1, "last_n": 0, "runs": [], "confirmed": [], "asks": {}, "added": {},
             "attached": {}, "limits": [], "note": False, "pending": None}
@@ -2777,7 +2885,7 @@ for t in (test_no_file_means_no_hold, test_lock_take_basics, test_hold_refuses_t
           test_judgment_jobs, test_design_verdict_loop, test_job_grammar,
           test_standing_limits_check, test_quota_cap_and_disk_floor, test_fable_cap_and_models,
           test_free_gb_without_a_config, test_set_limit_undo_on_error,
-          test_quota_reading_fails, test_set_limit, test_quiet_report, test_quiet_report_asks, test_quiet_report_fixes):
+          test_quota_reading_fails, test_set_limit, test_quiet_report, test_quiet_report_asks, test_quiet_report_fixes, test_sweep_report):
     t()
 
 if FAILURES:

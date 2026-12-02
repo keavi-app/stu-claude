@@ -134,3 +134,14 @@ program headers, and gave the coordinator a new `sweep` step. The reviews found 
   made the coordinator talk more.
 The design above takes each fix. Calls made without the owner: no new headers, epics deferred,
 ledger grooming not automatic, branches kept.
+
+## Build notes
+
+The build departs from the design in five places, each on the safe side. Removal also requires the
+path to sit inside `WORKTREES_DIR` and to be a worktree the repository's git records as linked
+(stricter than the design's path tests). Only each run's last handoff is read for `PER UNIT` lines.
+"Closed out" means the board state `done`. A merged-PR candidate whose PR is still open is never a
+"kept" item, because the stuck-PR item already covers it. A forge failure is reported by its class
+alone (`forge: auth`), never with a PR number or message. A `lsof` that lists no processes counts as
+unreadable, and the worktree is kept. Sweep state stamps are saved as floats; the loader accepts
+them, since a type match would have reset the 60-minute gate and the 30-minute cleanup gap.

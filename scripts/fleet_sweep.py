@@ -76,7 +76,9 @@ def load_state(path):
         return empty_state()
     out = empty_state()
     for k, v in out.items():
-        if k in doc and isinstance(doc[k], type(v)) and not isinstance(doc[k], bool):
+        num = isinstance(v, (int, float))  # stamps are saved as floats; a type match would drop them
+        if k in doc and not isinstance(doc[k], bool) and (
+                isinstance(doc[k], (int, float)) if num else isinstance(doc[k], type(v))):
             out[k] = doc[k]
     return out
 

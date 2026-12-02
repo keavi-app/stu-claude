@@ -324,6 +324,16 @@ def test_failures_and_time():
     check("a sweep is due after an hour", (fs.due({"finished": NOW - 3599}, NOW), fs.due({"finished": NOW - 3601}, NOW)), (False, True))
 
 
+def test_state_float_stamps():
+    path = os.path.join(TMP, "stamps.json")
+    st = fs.empty_state()
+    st["finished"], st["cleanup_last"] = 1700000600.5, 1700000000.25
+    fs.save_state(path, st)
+    got = fs.load_state(path)
+    check("float stamps survive a save and load (the 60-minute gate and 30-minute gap depend on it)",
+          (got["finished"], got["cleanup_last"]), (1700000600.5, 1700000000.25))
+
+
 def test_findings():
     r = Repo()
     units = [r.unit(pr_state="open") for _ in range(7)]
@@ -435,7 +445,7 @@ def test_cleanup():
 
 
 for t in (test_removal_and_its_safety_tests, test_disposable_and_process, test_what_is_a_candidate,
-          test_failures_and_time, test_findings, test_kept, test_cleanup):
+          test_failures_and_time, test_findings, test_kept, test_cleanup, test_state_float_stamps):
     t()
 shutil.rmtree(TMP, ignore_errors=True)
 if FAILURES:
