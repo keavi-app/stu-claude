@@ -7,7 +7,7 @@
   every safety test passes (never forced, no prune, no branch deletion), and tells the owner, once
   each, about stuck PRs, a growing ledger inbox, worktrees it kept and a cleanup that keeps failing.
   Below the `Disk floor:` it runs the new `cleanup_command` Stu config key; `cleanup_disposable`
-  names more ignored files a removal may delete. `stu-forge pr-info` reads a PR's state and head.
+  names more ignored directories a removal may delete (an ignored file always keeps the worktree). `stu-forge pr-info` reads a PR's state and head.
 
 ## 0.2.27
 

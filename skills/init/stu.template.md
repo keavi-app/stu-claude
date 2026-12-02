@@ -38,7 +38,7 @@ quota_command:
 # read-only while agents run, so use absolute paths or locate the project yourself) when free disk
 # is below a program's `Disk floor:` (at most once per 30 minutes, 10-minute timeout). Blank for none:
 cleanup_command:
-# Cleanup disposable: comma-separated names of ignored build output the sweep may delete along with
+# Cleanup disposable: comma-separated names of ignored build-output directories the sweep may delete with
 # a merged worktree (it already knows common ones such as node_modules and build). Blank adds none:
 cleanup_disposable:
 # Extra issue-search qualifiers /stu:fix-campaign's triage filter appends (e.g. -label:wontfix):

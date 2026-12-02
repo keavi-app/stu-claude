@@ -25,8 +25,8 @@ any-question|none, default owner-only; family-only) as `OWNER_HOLD`; `quota_comm
 command that prints the week's usage as `seven_day: N% resets ...`, default empty; family-only)
 as `QUOTA_COMMAND`; `cleanup_command` (a command the fleet sweep runs from the run home, never the main checkout, when
 free disk is below the program's floor, default empty; family-only) as `CLEANUP_COMMAND`;
-`cleanup_disposable` (comma-separated directory or file names the sweep may delete as ignored
-build output, default empty; family-only) as `CLEANUP_DISPOSABLE`.
+`cleanup_disposable` (comma-separated names of ignored directories the sweep may delete as
+build output; an ignored file always keeps the worktree, default empty; family-only) as `CLEANUP_DISPOSABLE`.
 HTML comments in a section (the template's /stu:init questions) are not part of its body.
 A flat config (no table) is a family of one; every row key may sit in its frontmatter.
 """

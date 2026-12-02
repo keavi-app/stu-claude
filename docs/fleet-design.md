@@ -438,13 +438,14 @@ sweep removes a worktree only if it is a path on a run's last handoff `PER UNIT`
 from the worktree's own remote and its head commit equals or contains the worktree's `HEAD`, `HEAD`
 is a branch with no rebase, merge or cherry-pick in progress, nothing was touched for six hours, no
 process has its working directory inside (`lsof`, read again right before removal), it is not
-locked and has no submodules, and `git status --ignored` shows only disposable names. It never
+locked and has no submodules, and `git status --ignored` shows no ignored file and only ignored
+directories with disposable names. It never
 uses `--force`, `prune` or branch deletion. It also reports (Limits items, each once, never
 `push: yes`): PRs stuck for a day, a ledger inbox grown by another hundred entries, worktrees kept
 for over a week, and a failure that repeated three sweeps. Below the `Disk floor:` it runs the
 `cleanup_command` Stu config key (run from `RUN_HOME`, so it needs absolute paths or must locate the
 project itself) at most every 30 minutes with a timeout; `cleanup_disposable`
-adds names to the ignored files a removal may delete. State is `<program>.sweep.json`, the log is
+adds names to the ignored directories a removal may delete. State is `<program>.sweep.json`, the log is
 `<program>.sweep.log`. The full design is `docs/superpowers/specs/2026-12-01-fleet-wave-cleanup-design.md`.
 
 ## Merge hold and lock
