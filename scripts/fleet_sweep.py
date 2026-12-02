@@ -68,7 +68,7 @@ def empty_state():
     return {"version": 1, "finished": 0, "stuck": [], "stuck_gen": 0, "ledger": 0, "ledger_bucket": 0,
             "ledger_gen": 0, "kept": {}, "kept_count": 0, "kept_gen": 0, "errors": {},
             "cleanup_last": 0, "epics_closed": [], "epics_closed_gen": 0, "unfiled": [],
-            "unfiled_gen": 0}
+            "unfiled_gen": 0, "half_closed": []}
 
 
 def load_state(path):
@@ -403,10 +403,14 @@ class Ctx:
       log(text): appends one line to the sweep log.
       epic_label: the label the project's epics carry ("" = no epic work, no forge call at all).
       issue_project: the project board new issues belong on ("" = no board test).   slug: the home repo.
-      epics_fn() -> [{"number","updated","subs","closed","last_closed","keep","sub_numbers"}] (epoch
-        stamps; last_closed None when no sub-issue is closed) or raises ForgeError.
+      epics_fn() -> [{"number","updated","subs","closed","completed","last_closed","keep","hold",
+        "sub_numbers"}] (epoch stamps; last_closed None when no sub-issue is closed; hold is "no",
+        "reopened", "marked" or "unsure"; sub_numbers are ints, or "owner/repo#n" for another repo)
+        or raises ForgeError.   epic_reread_fn(number) -> the same list for that one epic, read afresh
+        ([] when it is no longer an open epic).
       unfiled_fn(since) -> [{"number","created","parent","on_project","epic"}] or raises ForgeError.
-      epic_close_fn(number, body) comments, then closes as completed; raises ForgeError."""
+      epic_close_fn(number, body, reason) comments, then closes (reason "completed" or "not planned");
+        raises ForgeError, whose message is `close-failed` when the comment is already posted."""
 
     def __init__(self, **kw):
         self.now = time.time()
@@ -428,6 +432,7 @@ class Ctx:
         self.epics_fn = None
         self.unfiled_fn = None
         self.epic_close_fn = None
+        self.epic_reread_fn = None
         self.budget = BUDGET_SECONDS
         extra = kw.pop("disposable", ())
         for k, v in kw.items():
@@ -556,17 +561,30 @@ def run_cleanup(ctx, st):
         ctx.error("cleanup command failed")
 
 
-def epic_comment(nums):
-    shown = ", ".join("#%d" % n for n in nums[:20])
-    if len(nums) > 20:
-        shown += ", and %d more" % (len(nums) - 20)
-    return "Closed by the fleet sweep: all %d sub-issues are closed: %s." % (len(nums), shown)
+EPIC_MARKER = "Closed by the fleet sweep:"  # every sweep comment starts with it; stu_forge reads it back
+
+
+def sub_ref(r):
+    return r if isinstance(r, str) else "#%d" % r
+
+
+def epic_comment(refs, completed=None):
+    refs = sorted(refs, key=lambda r: (1, 0, r) if isinstance(r, str) else (0, r, ""))
+    shown = ", ".join(sub_ref(r) for r in refs[:20])
+    if len(refs) > 20:
+        shown += ", and %d more" % (len(refs) - 20)
+    text = "%s all %d sub-issues are closed: %s." % (EPIC_MARKER, len(refs), shown)
+    if completed is not None:
+        text += (" Closing as completed." if completed else
+                 " None of them was completed, so closing as not planned.")
+    return text
 
 
 def epic_closable(ctx, e):
     """True only when the epic has sub-issues, every one is closed, nothing moved on it or them for
-    6 hours, and it is not marked to stay open."""
-    if e["keep"] or e["subs"] <= 0 or e["closed"] != e["subs"]:
+    6 hours, it is not marked to stay open, nobody ever reopened it and the sweep never commented
+    on it before (a person's reopen wins permanently)."""
+    if e["keep"] or e["hold"] != "no" or e["subs"] <= 0 or e["closed"] != e["subs"]:
         return False
     if len(e["sub_numbers"]) != e["subs"]:
         return False
@@ -575,8 +593,10 @@ def epic_closable(ctx, e):
 
 
 def close_epics(ctx, st):
-    """Close finished epics, silently, at most EPIC_CLOSE_MAX a sweep. A comment that fails means no
-    close; either failure counts toward the failure streak."""
+    """Close finished epics, silently, at most EPIC_CLOSE_MAX a sweep. Each one is read again just
+    before its comment and must still pass every test. A comment that fails means no close; either
+    failure counts toward the failure streak. An open epic that already carries the sweep's comment
+    is never commented on again and is reported (the close half-failed)."""
     if not ctx.epic_label or not ctx.slug or ctx.epics_fn is None or ctx.epic_close_fn is None:
         return []
     try:
@@ -584,20 +604,40 @@ def close_epics(ctx, st):
     except ForgeError as e:
         ctx.error("forge: %s" % e)
         return []
-    closed = []
+    closed, half = [], set()
+    for e in epics:
+        if e["hold"] == "marked":
+            half.add(e["number"])
     for e in sorted(epics, key=lambda x: x["number"]):
         if len(closed) >= EPIC_CLOSE_MAX or ctx.out_of_time():
             break
         if not epic_closable(ctx, e):
             continue
+        if ctx.epic_reread_fn is not None:
+            try:
+                fresh = ctx.epic_reread_fn(e["number"])
+            except ForgeError as err:
+                ctx.error("forge: epic read failed (%s)" % err)
+                continue
+            fresh = [x for x in fresh if x["number"] == e["number"]]
+            if len(fresh) != 1 or not epic_closable(ctx, fresh[0]):
+                ctx.log("epic #%d changed since it was listed; kept open" % e["number"])
+                continue
+            e = fresh[0]
+        completed = e.get("completed", e["closed"]) > 0
+        body = epic_comment(e["sub_numbers"], completed)
         try:
-            ctx.epic_close_fn(e["number"], epic_comment(sorted(e["sub_numbers"])))
+            ctx.epic_close_fn(e["number"], body, "completed" if completed else "not planned")
         except ForgeError as err:
             ctx.error("forge: epic close failed (%s)" % err)
             ctx.log("epic #%d not closed: %s" % (e["number"], err))
+            if str(err) == "close-failed":
+                half.add(e["number"])
             continue
         closed.append(e["number"])
-        ctx.log("closed epic #%d (%d sub-issues, all closed)" % (e["number"], e["subs"]))
+        ctx.log("closed epic #%d (%d sub-issues, all closed, %s)" % (
+            e["number"], e["subs"], "completed" if completed else "not planned"))
+    st["half_closed"] = sorted(half)
     keep = [x for x in st["epics_closed"] if isinstance(x, list) and len(x) == 2 and
             ctx.now - x[1] <= CLOSED_SHOWN_SECONDS]
     if closed:
@@ -757,6 +797,9 @@ def findings(st):
         if len(nums) > 3:
             shown += " +%d more" % (len(nums) - 3)
         out.append(("sweep-unfiled:%d" % st["unfiled_gen"], "Unfiled issues: %d (%s)" % (len(nums), shown)))
+    for n in st["half_closed"]:
+        if isinstance(n, int):
+            out.append(("sweep-halfclosed:%d" % n, "Epic #%d: commented but close failed" % n))
     bad = sorted(e for e, k in st["errors"].items() if k >= FAIL_STREAK)
     if bad:
         out.append(("sweep-failing:" + hashlib.sha1(bad[0].encode("utf-8")).hexdigest()[:8],

@@ -1,15 +1,13 @@
 # Fleet sweep: close finished issue epics, report unfiled issues
 
-Status: approved by the owner 2026-12-02 ("yes, please do that": close finished epics automatically,
-report unfiled issues). Extends the 0.2.28 wave cleanup
+Status: approved by the owner 2026-12-02. Extends the 0.2.28 wave cleanup
 (`2026-12-01-fleet-wave-cleanup-design.md`), which deferred epics.
 
 ## Problem
 
-In the fleet trial the owner tidied forge issue epics by hand several times: epics whose sub-issues
-were all closed stayed open ("let's janitor all this and close things that should be closed"), and
-newly filed issues sat with no parent epic or outside the project board ("12 issues with no epic or
-project"). The epic in the trial was a forge issue with sub-issues, not an epic branch.
+Operators of a fleet kept tidying forge issue epics by hand: epics whose sub-issues were all closed
+stayed open, and newly filed issues sat with no parent epic or outside the project board. The epic
+here is a forge issue with sub-issues, not an epic branch.
 
 ## What the sweep adds
 
@@ -27,7 +25,14 @@ An open issue carrying `epic_label` is closed when all of these hold:
    `completed == total`).
 2. Nothing happened on it, or on any sub-issue, for 6 hours (its `updatedAt` and every sub-issue's
    `closedAt`). This keeps a sweep from racing a session that is still adding sub-issues.
-3. It is not marked to stay open: no `keep-open` label (fixed name).
+3. It is not marked to stay open: no `keep-open` label (fixed name, matched in any case; a label list
+   not read to the end counts as marked).
+4. No person ever reopened it (a reopened event on its timeline), and it carries no earlier comment
+   from the sweep (one starting `Closed by the fleet sweep:`). A reopen wins permanently.
+
+Just before the comment the sweep reads that one epic and all its sub-issues again and re-runs every
+test; any change keeps it open for this sweep. It closes as completed when any sub-issue was closed as
+completed, else as not planned, and the comment says which.
 
 Closing posts one comment first ("Closed by the fleet sweep: all N sub-issues are closed: #a, #b,
 ..."), then closes the issue as completed. A nested epic closes on one sweep and its parent on a
@@ -52,4 +57,4 @@ other than the home row's.
 ## Left to the builder
 
 The `stu_forge.py` verbs (GraphQL through the existing `gh` wrapper, paginated), item wording,
-tests faking the forge the way 0.2.28 does, and the Keavi-free docs.
+tests faking the forge the way 0.2.28 does, and the docs.

@@ -455,9 +455,17 @@ new issues belong on), and then only against the home row's `GITHUB_REPO`. The s
 issues carrying the label with `stu-forge epics` (GraphQL, sub-issues read to the end; a count the
 forge reports that disagrees with the sub-issues read is a partial read, never a guess). It closes an
 epic only when it has at least one sub-issue, every sub-issue is closed, neither the epic's
-`updatedAt` nor any sub-issue's `closedAt` is under 6 hours old, and it has no `keep-open` label.
-`stu-forge epic-close` comments first and closes as completed second; a failed comment means no
-close, and a failed write counts toward the `Cleanup failing` streak. At most 10 close per sweep, each
+`updatedAt` nor any sub-issue's `closedAt` is under 6 hours old, and it has no `keep-open` label (matched in
+any case; a label list that was not read to the end counts as `keep-open`). An epic that was ever reopened
+by a person, or that already carries a comment starting `Closed by the fleet sweep:`, is never closed or
+commented on again: reopening it (or labelling it `keep-open`) keeps it open for good. An open epic that
+carries the sweep's comment is reported as `Epic #n: commented but close failed`. Immediately before
+commenting, the sweep reads that one epic and all its sub-issues again and re-runs every test; any change
+keeps it open until a later sweep. It closes as completed when any sub-issue was closed as completed, else
+as not planned, and the comment says which; a sub-issue in another repository is named `owner/repo#n`.
+`stu-forge epic-close` comments first and closes second; a failed comment means no
+close, and a failed write counts toward the `Cleanup failing` streak. The sweep resolves the home row's
+repository itself, whichever row it was started from. At most 10 close per sweep, each
 is logged to `<program>.sweep.log`, and the report says `Epics closed: #a, #b` for a day so the owner
 can reopen one. A nested epic closes on a later sweep than its children. Separately, `stu-forge
 unfiled` finds open issues from the last 7 days with no parent epic (epics are exempt from that test)

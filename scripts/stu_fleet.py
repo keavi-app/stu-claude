@@ -2994,22 +2994,27 @@ def sweep_pr_info(slug, num):
         raise fleet_sweep.ForgeError("unparsed")
 
 
-def sweep_epics(slug, label):
-    """-> the open epics (issues carrying `label`) with their sub-issue facts."""
+def parse_epic_line(ln):
+    w = ln.split(" ")
+    if len(w) != 10 or w[0] != "EPIC" or w[7] not in ("no", "reopened", "marked", "unsure"):
+        raise ValueError(ln)
+    refs = []
+    for x in ([] if w[9] == "-" else w[9].split(",")):
+        refs.append(int(x) if x.isdigit() else x)
+    return {"number": int(w[1]), "updated": parse_stamp(w[2]), "subs": int(w[3]),
+            "closed": int(w[4]), "last_closed": None if w[5] == "-" else parse_stamp(w[5]),
+            "keep": w[6] == "yes", "hold": w[7], "completed": int(w[8]), "sub_numbers": refs}
+
+
+def sweep_epics(slug, label, issue=None):
+    """-> the open epics (issues carrying `label`) with their sub-issue facts; with `issue`, that one
+    epic read afresh ([] when it is no longer an open epic)."""
     import fleet_sweep
-    out = []
+    flags = ["--slug", slug, "--label", label] + (["--issue", str(issue)] if issue else [])
     try:
-        for ln in forge_lines("epics", ["--slug", slug, "--label", label]):
-            w = ln.split(" ")
-            if len(w) != 8 or w[0] != "EPIC":
-                raise ValueError(ln)
-            out.append({"number": int(w[1]), "updated": parse_stamp(w[2]), "subs": int(w[3]),
-                        "closed": int(w[4]), "last_closed": None if w[5] == "-" else parse_stamp(w[5]),
-                        "keep": w[6] == "yes",
-                        "sub_numbers": [] if w[7] == "-" else [int(x) for x in w[7].split(",")]})
+        return [parse_epic_line(ln) for ln in forge_lines("epics", flags)]
     except ValueError:
         raise fleet_sweep.ForgeError("unparsed")
-    return out
 
 
 def sweep_unfiled(slug, label, project, since):
@@ -3032,8 +3037,22 @@ def sweep_unfiled(slug, label, project, since):
     return out
 
 
-def sweep_epic_close(slug, number, body):
-    forge_lines("epic-close", ["--slug", slug, "--issue", str(number), "--body", body])
+def sweep_epic_close(slug, number, body, reason="completed"):
+    forge_lines("epic-close", ["--slug", slug, "--issue", str(number), "--body", body, "--reason", reason])
+
+
+def home_config(cfg):
+    """`cfg` as the HOME row (the family's first) sees it. The sweep works on the home repository
+    whichever repository it was started from, so the slug must not be the cwd's row's."""
+    rows = cfg.get("_ROWS") or []
+    if cfg.get("_HOME", True) or not rows:
+        return cfg
+    sys.path.insert(0, HERE)
+    import stu_env
+    try:
+        return stu_env.resolve(require_config=True, repo=rows[0]["name"])
+    except Exception as e:
+        raise Fail(EXIT_ERROR, "cannot read the Stu config's home row: %s" % e)
 
 
 def cmd_sweep(sub, a):
@@ -3095,14 +3114,20 @@ def cmd_sweep(sub, a):
             ctx.cleanup_cmd = ""
         label = os.environ.get("STU_FLEET_EPIC_LABEL")
         project = os.environ.get("STU_FLEET_ISSUE_PROJECT")
-        slug = os.environ.get("STU_FLEET_GITHUB_REPO") or cfg.get("GITHUB_REPO") or ""
-        ctx.epic_label = (cfg.get("EPIC_LABEL") or "" if label is None else label).strip()
-        ctx.issue_project = (cfg.get("ISSUE_PROJECT") or "" if project is None else project).strip()
+        try:
+            hcfg = home_config(cfg)
+        except Fail:
+            hcfg = {}  # an unreadable home row means no epic work, never the cwd's row
+            label = ""
+        slug = os.environ.get("STU_FLEET_GITHUB_REPO") or hcfg.get("GITHUB_REPO") or ""
+        ctx.epic_label = (hcfg.get("EPIC_LABEL") or "" if label is None else label).strip()
+        ctx.issue_project = (hcfg.get("ISSUE_PROJECT") or "" if project is None else project).strip()
         ctx.slug = slug.strip()
         if ctx.epic_label and ctx.slug:  # blank key: no forge call about issues at all
             ctx.epics_fn = lambda: sweep_epics(ctx.slug, ctx.epic_label)
             ctx.unfiled_fn = lambda since: sweep_unfiled(ctx.slug, ctx.epic_label, ctx.issue_project, since)
-            ctx.epic_close_fn = lambda n, body: sweep_epic_close(ctx.slug, n, body)
+            ctx.epic_reread_fn = lambda n: sweep_epics(ctx.slug, ctx.epic_label, n)
+            ctx.epic_close_fn = lambda n, body, reason: sweep_epic_close(ctx.slug, n, body, reason)
         if not ctx.worktrees_dir:
             ctx.log("no worktrees directory resolved; nothing will be removed")
         st = fleet_sweep.load_state(sweep_path(program))

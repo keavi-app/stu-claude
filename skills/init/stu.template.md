@@ -42,7 +42,8 @@ cleanup_command:
 # a merged worktree (it already knows common ones such as node_modules and build). Blank adds none:
 cleanup_disposable:
 # Epic label: the forge label your issue epics carry (e.g. epic). Setting it lets the fleet sweep close an
-# epic whose sub-issues are all closed (quiet for 6 hours, no keep-open label) and report open issues of the
+# epic whose sub-issues are all closed (quiet for 6 hours, no keep-open label; an epic you reopen, or label
+# keep-open, stays open for good) and report open issues of the
 # last 7 days that have no parent epic. Blank leaves both off:
 epic_label:
 # Issue project: the forge project board new issues belong on (its title or number). With epic_label set, the

@@ -2898,9 +2898,13 @@ def test_sweep_epics():
     stub = write(os.path.join(PDIR, "epic-forge.sh"), """#!/bin/sh
 echo "$@" >> %s
 case "$1" in
-epics) echo "EPIC 10 2023-11-01T00:00:00Z 2 2 2023-11-01T00:00:00Z no 21,22"
-       echo "EPIC 11 2023-11-01T00:00:00Z 0 0 - no -"
-       echo "EPIC 12 2023-11-01T00:00:00Z 1 1 2023-11-01T00:00:00Z yes 23"; echo OK ;;
+epics) case "$*" in
+       *--issue*) echo "EPIC 10 2023-11-01T00:00:00Z 2 2 2023-11-01T00:00:00Z no no 2 21,org/other#22" ;;
+       *) echo "EPIC 10 2023-11-01T00:00:00Z 2 2 2023-11-01T00:00:00Z no no 2 21,org/other#22"
+          echo "EPIC 11 2023-11-01T00:00:00Z 0 0 - no no 0 -"
+          echo "EPIC 12 2023-11-01T00:00:00Z 1 1 2023-11-01T00:00:00Z yes no 1 23"
+          echo "EPIC 13 2023-11-01T00:00:00Z 1 1 2023-11-01T00:00:00Z no reopened 1 24"
+          echo "EPIC 14 2023-11-01T00:00:00Z 1 1 2023-11-01T00:00:00Z no marked 1 25" ;; esac; echo OK ;;
 unfiled) echo "ISSUE 30 2023-11-10T00:00:00Z no yes no"; echo "ISSUE 31 2023-11-10T00:00:00Z yes no no"; echo OK ;;
 epic-close) echo "CLOSED $5"; echo OK ;;
 *) echo "ERROR usage"; exit 3 ;;
@@ -2921,14 +2925,30 @@ esac
     rc, out, err = pfleet("sweep", PROG, extra=dict(base, STU_FLEET_EPIC_LABEL="epic", STU_FLEET_ISSUE_PROJECT="Board"), now=T0)
     log = open(calls).read().splitlines()
     check("the sweep reads epics, closes only the finished one, then reads unfiled", (
-        rc, [l.split()[0] for l in log]), (0, ["epics", "epic-close", "unfiled"]))
+        rc, [l.split()[0] for l in log]), (0, ["epics", "epics", "epic-close", "unfiled"]))
     check("the close carries the repository, issue and comment", (
-        "--slug acme/app --issue 10 --body Closed by the fleet sweep: all 2 sub-issues are closed: #21, #22." in log[1]), True)
-    check("the unfiled read carries the label and board", ("--label epic" in log[2] and "--project Board" in log[2]), True)
+        "--slug acme/app --issue 10 --body Closed by the fleet sweep: all 2 sub-issues are closed: #21, org/other#22. "
+        "Closing as completed. --reason completed" in log[2]), True)
+    check("the re-read names the one epic", "--issue 10" in log[1], True)
+    check("the unfiled read carries the label and board", ("--label epic" in log[3] and "--project Board" in log[3]), True)
     st = json.load(open(PROG + ".sweep.json"))
-    check("the sidecar records both", (st["epics_closed"], st["unfiled"]), ([[10, T0]], [30, 31]))
+    check("the sidecar records both, and the epic already commented on", (st["epics_closed"], st["unfiled"], st["half_closed"]),
+          ([[10, T0]], [30, 31], [14]))
     lim = " ".join(x for x in rep()[1] if x.startswith("Limits:"))
     check("the report shows both", ("Epics closed: #10" in lim, "Unfiled issues: 2 (#30, #31)" in lim), (True, True))
+    check("and the half-closed one", "Epic #14: commented but close failed" in lim, True)
+    # the sweep works on the HOME row, whichever row the cwd is in
+    seen = []
+    import stu_env
+    real = stu_env.resolve
+    stu_env.resolve = lambda **kw: seen.append(kw) or {"GITHUB_REPO": "acme/home", "_HOME": True}
+    try:
+        cwd_row = {"GITHUB_REPO": "acme/other", "_HOME": False, "_ROWS": [{"name": "homerow"}, {"name": "other"}]}
+        check("a non-home cfg is re-resolved on the home row", (stu_fleet.home_config(cwd_row)["GITHUB_REPO"], seen), ("acme/home", [{"require_config": True, "repo": "homerow"}]))
+        home = {"GITHUB_REPO": "acme/home", "_HOME": True, "_ROWS": [{"name": "homerow"}]}
+        check("a home cfg is left alone", (stu_fleet.home_config(home) is home, len(seen)), (True, 1))
+    finally:
+        stu_env.resolve = real
 
 
 def report_dummy():

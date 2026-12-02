@@ -531,8 +531,11 @@ def test_cleanup():
           (open(marker).read().count("ran"), ctx.errors, any("skipped" in x for x in logged)), (n, [], True))
 
 
-def epic(n, subs=(2, 3), updated=NOW - 90000, last_closed=NOW - 90000, closed=None, keep=False):
-    return {"number": n, "updated": updated, "subs": len(subs), "closed": len(subs) if closed is None else closed,
+def epic(n, subs=(2, 3), updated=NOW - 90000, last_closed=NOW - 90000, closed=None, keep=False, hold="no",
+         completed=None):
+    c = len(subs) if closed is None else closed
+    return {"number": n, "updated": updated, "subs": len(subs), "closed": c, "hold": hold,
+            "completed": c if completed is None else completed,
             "last_closed": last_closed, "keep": keep, "sub_numbers": list(subs)}
 
 
@@ -540,9 +543,16 @@ class FakeForge:
     """Records every epic call; `fail_comment` makes the comment step fail (a real close verb then
     never reaches the close, which is what the fleet's forge wrapper guarantees)."""
 
-    def __init__(self, epics=(), unfiled=(), fail_comment=False, fail_read=False):
+    def __init__(self, epics=(), unfiled=(), fail_comment=False, fail_read=False, fail_close=False, fresh=None):
         self.epics, self.issues, self.fail_comment, self.fail_read = list(epics), list(unfiled), fail_comment, fail_read
-        self.calls, self.comments, self.closes, self.since = [], [], [], None
+        self.fail_close, self.fresh = fail_close, fresh  # fresh: number -> what the re-read returns (default: unchanged)
+        self.calls, self.comments, self.closes, self.since, self.reasons = [], [], [], None, []
+
+    def reread_fn(self, number):
+        self.calls.append("reread")
+        if self.fresh is not None and number in self.fresh:
+            return self.fresh[number]
+        return [e for e in self.epics if e["number"] == number]
 
     def epics_fn(self):
         self.calls.append("epics")
@@ -557,18 +567,22 @@ class FakeForge:
             raise fs.ForgeError("auth")
         return self.issues
 
-    def close_fn(self, number, body):
+    def close_fn(self, number, body, reason="completed"):
         self.calls.append("close")
         if self.fail_comment:
             raise fs.ForgeError("forge")
         self.comments.append((number, body))
+        self.reasons.append(reason)
+        if self.fail_close:
+            raise fs.ForgeError("close-failed")
         self.closes.append(number)
 
 
 def epic_sweep(fg, st=None, label="epic", project="", now=NOW):
     log = []
     ctx = fs.Ctx(now=now, runs=[], log_fn=log.append, epic_label=label, issue_project=project, slug="acme/app",
-                 epics_fn=fg.epics_fn, unfiled_fn=fg.unfiled_fn, epic_close_fn=fg.close_fn)
+                 epics_fn=fg.epics_fn, unfiled_fn=fg.unfiled_fn, epic_close_fn=fg.close_fn,
+                 epic_reread_fn=fg.reread_fn)
     st, lines = fs.sweep(ctx, st or fs.empty_state())
     ctx.logged = log
     return ctx, st, lines
@@ -577,8 +591,8 @@ def epic_sweep(fg, st=None, label="epic", project="", now=NOW):
 def test_epics_close():
     fg = FakeForge([epic(10)])
     ctx, st, lines = epic_sweep(fg)
-    check("a finished, quiet epic closes, with its comment first", (fg.closes, fg.calls[:3]), ([10], ["epics", "close", "unfiled"]))
-    check("the comment names the sub-issues", fg.comments[0][1], "Closed by the fleet sweep: all 2 sub-issues are closed: #2, #3.")
+    check("a finished, quiet epic closes, with its comment first", (fg.closes, fg.calls[:4]), ([10], ["epics", "reread", "close", "unfiled"]))
+    check("the comment names the sub-issues", fg.comments[0][1], "Closed by the fleet sweep: all 2 sub-issues are closed: #2, #3. Closing as completed.")
     check("the close is logged", any("closed epic #10" in x for x in ctx.logged), True)
     check("Epics closed item", [t for k, t in fs.findings(st) if t.startswith("Epics closed")], ["Epics closed: #10"])
     key = [k for k, t in fs.findings(st) if t.startswith("Epics closed")][0]
@@ -594,7 +608,9 @@ def test_epics_close():
                     ("epic touched within 6 hours", epic(13, updated=NOW - 3600)),
                     ("a sub-issue closed within 6 hours", epic(14, last_closed=NOW - 3600)),
                     ("keep-open label", epic(15, keep=True)),
-                    ("sub-issues not all read", dict(epic(16), sub_numbers=[2]))):
+                    ("sub-issues not all read", dict(epic(16), sub_numbers=[2])),
+                    ("keep-open compared by name, any case is the forge's job; a person reopened it", epic(17, hold="reopened")),
+                    ("labels or comments could not be read to the end", epic(18, hold="unsure"))):
         fg = FakeForge([e])
         ctx, st, _ = epic_sweep(fg)
         check("epic stays open: " + name, (fg.closes, [t for k, t in fs.findings(st) if t.startswith("Epics closed")]), ([], []))
@@ -602,6 +618,40 @@ def test_epics_close():
     ctx, st, _ = epic_sweep(fg)
     check("a failed comment means no close, and the failure is counted",
           (fg.closes, fg.comments, st["errors"], fs.findings(st)), ([], [], {"forge: epic close failed (forge)": 1}, []))
+    # a person's reopen wins permanently; the sweep's own comment is never posted twice
+    fg = FakeForge([epic(50, hold="reopened"), epic(51, hold="marked")])
+    ctx, st, _ = epic_sweep(fg)
+    check("reopened and already-commented epics get no comment and no close; the second is reported",
+          (fg.comments, fg.closes, st["half_closed"], [t for k, t in fs.findings(st)]),
+          ([], [], [51], ["Epic #51: commented but close failed"]))
+    ctx, st, _ = epic_sweep(FakeForge([]), st=st)
+    check("once the epic is gone the item goes", (st["half_closed"], fs.findings(st)), ([], []))
+    # stale read: the epic changed between the listing and the comment
+    for name, fresh in (("a sub-issue reopened", [epic(60, closed=1)]), ("someone reopened the epic", [epic(60, hold="reopened")]),
+                        ("the epic moved", [epic(60, updated=NOW - 60)]), ("it is no longer an epic", []),
+                        ("a sub-issue was added", [epic(60, subs=(2, 3, 4), closed=2)])):
+        fg = FakeForge([epic(60)], fresh={60: fresh})
+        ctx, st, _ = epic_sweep(fg)
+        check("re-read before the comment: " + name, (fg.calls[:2], fg.comments, fg.closes), (["epics", "reread"], [], []))
+    fg = FakeForge([epic(60)])
+    fg.reread_fn = lambda n: (_ for _ in ()).throw(fs.ForgeError("auth"))
+    ctx, st, _ = epic_sweep(fg)
+    check("a failed re-read closes nothing and counts", (fg.closes, st["errors"]), ([], {"forge: epic read failed (auth)": 1}))
+    # a close that fails after the comment reaches the report, and is never commented on again
+    fg = FakeForge([epic(70)], fail_close=True)
+    ctx, st, _ = epic_sweep(fg)
+    check("comment posted, close failed: reported and counted", (len(fg.comments), fg.closes, st["half_closed"], st["errors"],
+          [t for k, t in fs.findings(st)]), (1, [], [70], {"forge: epic close failed (close-failed)": 1},
+                                             ["Epic #70: commented but close failed"]))
+    ctx, st, _ = epic_sweep(FakeForge([epic(70, hold="marked")]), st=st)
+    check("next sweep: the epic carries the marker, still reported", st["half_closed"], [70])
+    # the close reason follows the sub-issues
+    fg = FakeForge([epic(80, completed=0), epic(81, completed=1, subs=(2, 3))])
+    ctx, st, _ = epic_sweep(fg)
+    check("not planned unless some sub-issue was completed", (fg.reasons, "not planned" in fg.comments[0][1],
+          "Closing as completed" in fg.comments[1][1]), (["not planned", "completed"], True, True))
+    check("a cross-repository sub-issue is named with its repository",
+          fs.epic_comment([2, "org/other#7"], True), "Closed by the fleet sweep: all 2 sub-issues are closed: #2, org/other#7. Closing as completed.")
     fg = FakeForge([epic(n, subs=(100 + n,)) for n in range(30, 45)])
     ctx, st, _ = epic_sweep(fg)
     check("at most 10 close per sweep, lowest first", fg.closes, list(range(30, 40)))
@@ -611,7 +661,7 @@ def test_epics_close():
     for label in ("", None):
         fg = FakeForge([epic(10)], [{"number": 1, "created": NOW, "parent": False, "on_project": False, "epic": False}])
         ctx = fs.Ctx(now=NOW, runs=[], epic_label=label or "", slug="acme/app", epics_fn=fg.epics_fn,
-                     unfiled_fn=fg.unfiled_fn, epic_close_fn=fg.close_fn)
+                     unfiled_fn=fg.unfiled_fn, epic_close_fn=fg.close_fn, epic_reread_fn=fg.reread_fn)
         st, lines = fs.sweep(ctx, fs.empty_state())
         check("a blank epic_label makes no forge call at all", (fg.calls, st["unfiled"], "epics closed" in lines[0]), ([], [], False))
     fg = FakeForge([epic(10)])
