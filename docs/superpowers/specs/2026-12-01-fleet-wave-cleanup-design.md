@@ -1,96 +1,136 @@
-# Fleet wave cleanup: merged worktrees, stuck PRs, epics, the ledger inbox, disk
+# Fleet wave cleanup: merged worktrees, stuck PRs, the ledger inbox, disk
 
 Status: approach approved by the owner 2026-12-01 ("fix the routine ones automatically, report the
-rest"). The owner asked for a multi-reviewer self-review of this design in place of a second read,
-then to proceed.
+rest"). In place of a second read the owner asked for a multi-reviewer self-review, reconciled, and
+then to proceed. Three reviews ran (builder check, safety, scope); the reconciliation is at the end.
 
 ## Problem
 
 In a nine-day fleet trial the owner caught, by hand, six stuck PRs, an epic that needed closing,
 a ledger inbox of 400+ unsorted entries and free disk down to 71G, and asked for cleanup five
-times. Nothing in Stu looks for these: the board records no worktree, PR or epic per run, nothing
-removes a run's worktree after its PR merges, and 0.2.26's disk floor only holds new work; it frees
-nothing.
+times. Nothing in Stu looks for these. Nothing removes a run's worktree after its PR merges, and
+0.2.26's disk floor only holds new work; it frees nothing.
 
 ## Goal
 
-After every wave the fleet checks the same list without being asked. Routine cleanup that cannot
-lose work happens on its own. Anything that needs a judgment reaches the owner once, as an item in
-the quiet report.
+The fleet checks the same list on its own, about hourly, without a new coordinator step. Cleanup
+that cannot lose work happens silently. What needs a person reaches the owner once, in the quiet
+report.
 
-Non-goals: cleaning other sessions' work; deleting branches on the forge; build-cache or Docker
-cleanup (project-specific; a project can do that in its own command, below); changing how runs
-create worktrees.
+Non-goals: touching any worktree this program's runs did not create; deleting branches, local or
+remote; filing or moving ledger entries; epics (deferred, below); build-cache or Docker cleanup
+beyond calling a project's own command.
 
-Anti-goals (a failure even if it works): removing a worktree that holds uncommitted or unpushed
-work, or one a live session is using; a check that reports the same stuck PR every wave; a sweep
-slow enough to stall the coordinator's loop.
+Anti-goals: removing a worktree that holds work of any kind or that a session is in; a report item
+that repeats every wave or lists other people's PRs; a sweep that stalls the coordinator.
 
 ## Approaches
 
-1. **A `stu-fleet sweep` command (chosen).** Deterministic script work: it reads git, the forge and
-   the file system, removes only what passes fixed safety tests, and hands findings to `report` as
-   items. Cheap, testable, the same every time.
-2. **A cleanup agent dispatched each wave.** Flexible, but costs a seat's tokens every wave, and
-   its judgment about what is safe to delete is the thing we least want to vary.
-3. **Prose in the fleet skill only.** The coordinator already had that freedom in the trial and did
-   not do it; the owner had to ask five times.
+1. **A `stu-fleet sweep` command started by `report` (chosen).** Deterministic script work that
+   reads git, the forge and the file system and removes only what passes fixed tests.
+2. **A cleanup agent dispatched each wave.** Costs a seat every wave, and its judgment about what
+   is safe to delete is the thing we least want to vary.
+3. **Prose in the fleet skill only.** The coordinator had that freedom in the trial and did not do
+   it.
 
 ## When it runs
 
-There is no wave marker today. A wave ends when a supervisor returns and the coordinator runs
-`report`. The coordinator runs `stu-fleet sweep <program>` just before `report` at each return,
-and `sweep` itself skips (prints `sweep: skipped (last <n>m ago)`) if it ran within the last
-`Sweep every:` minutes (program header, default 60, `none` turns sweeping off). `next` printing a
-disk hold also triggers a sweep regardless of the interval, since freeing space is then the point.
+`report` starts `stu-fleet sweep <program>` as a detached child when the last sweep finished more
+than 60 minutes ago and none is running (a sweep lock under the state directory). `report` never
+waits for it; it reads the findings the last finished sweep left in the report sidecar. The
+coordinator gains no step and reads no new output. `sweep` can also be run by hand and prints a
+short summary.
 
-## What it checks and does
+## What it does
 
-| Check | Action | Report item |
-|---|---|---|
-| **Merged worktrees** under `WORKTREES_DIR` | Remove when all safety tests pass | `Cleanup: removed <n> merged worktrees (<G> freed)` once per sweep that removed any |
-| **Stuck PRs**: open PRs on the fleet's repos with no push, review or comment for `Stuck after:` hours (header, default 24) | None | `Stuck PR #<n> <title>: no activity for <h>h` once per PR until it moves |
-| **Epics**: an objective with an epic branch whose run is DONE and whose epic branch has no open PR to base, or whose final-unit PR is open | None | `Epic <slug>: all units landed; epic branch not merged` once |
-| **Ledger inbox**: number of files in `RUN_HOME/ledger-inbox/` | At or above `Ledger cap:` (header, default none), dispatch one groom job on the inbox through the existing `job` path, if none is open | `Ledger: <n> entries; groom job started` or, with no cap, `Ledger: <n> entries` once each time it crosses a multiple of 100 |
-| **Disk**: free GB on `RUN_HOME`'s volume | After removals, run the project's `cleanup_command` (new optional config key) if still below the floor | `Disk: <n>G free, below floor <f>G after cleanup` once until it clears |
+### 1. Removes merged worktrees this program's runs created (silent)
 
-Items go into the quiet report's sidecar like the 0.2.27 Limits items: reported once, reported
-again only if the condition clears and returns, replayed until `--sent`.
+Candidates are only the worktree paths recorded in this program's runs' handoffs (`PER UNIT:` lines:
+`id | premise verdict | worktree abs path | branch | PR | state`), and only for runs whose board
+state is closed out (done or finished), never live, stopped or waiting to be settled. Anything else
+under `WORKTREES_DIR` is never looked at.
 
-### Worktree safety tests (all must pass)
+A candidate is removed only if every test passes, checked in this order and all re-checked
+immediately before removal:
 
-1. Its branch's PR is **merged** on the forge (squash merges are not ancestors, so `git branch
-   --merged` is not enough), or the branch is an ancestor of the base.
-2. `git status --porcelain` is empty (no uncommitted or untracked files, ignoring files git ignores).
-3. No local commit is missing from the remote branch or the base (`git log @{u}..` empty, or no
-   upstream and every commit reachable from base).
-4. Nothing in it changed for `Idle after:` hours (header, default 6): newest mtime of the index and
-   `HEAD` log. This is the guard against a live session another owner started there.
-5. It is not the main checkout, not the worktree any live board run names in its handoff, and
-   holds no Stu lock file.
+1. The unit's PR is merged, its head repository is the worktree's own remote, and the worktree's
+   `HEAD` commit equals, or is an ancestor of, the PR's recorded head commit (`refs/pull/<n>/head`;
+   it survives the remote branch's deletion and squash merges).
+2. `HEAD` is a branch, not detached, and no operation is in progress (no `rebase-merge/`,
+   `rebase-apply/`, `MERGE_HEAD`, `CHERRY_PICK_HEAD`, `BISECT_LOG` in its git directory).
+3. Nothing changed in the last 6 hours: the modification times of the worktree's index and `HEAD`
+   log in its git directory, read before any git command runs.
+4. `git --no-optional-locks status --porcelain --ignored` shows no tracked change, no untracked
+   file, and no ignored path outside a disposable list (build output, dependency and cache
+   directories; the default list is in the code and a project can extend it with the
+   `cleanup_disposable` config key).
+5. No process has its working directory inside it (one `lsof` per sweep, rechecked per removal),
+   it is not `git worktree lock`ed, and it has no submodules.
 
-A worktree that fails a test is left alone silently; one that fails only test 2 or 3 for more than
-7 days becomes one report item (`Worktree <name>: merged but holds unpushed work`), since that is
-lost work in waiting. Removal is `git worktree remove` (never `--force`) then `git worktree prune`;
-the local branch is deleted with `git branch -d` (never `-D`).
+Removal is `git worktree remove` without `--force`. No `git worktree prune`, no branch deletion.
+The time bound (120 s) is checked only between candidates, never during a removal. Every removal,
+skip reason and error goes to `<program>.sweep.log`; removals are not reported to the owner.
 
-### Config and headers
+### 2. Reports stuck PRs (one item)
 
-- New program headers: `Sweep every: <n>m|none`, `Stuck after: <n>h`, `Idle after: <n>h`,
-  `Ledger cap: <n>|none`. `program check` validates them; `board set-limit` gains matching flags
-  so the owner's words become a header the same way as 0.2.26's limits.
-- New optional Stu config key `cleanup_command`: a project command run from the repo root when
-  disk is below the floor after worktree removal (a project's own cache reaper). Stu ships none.
-- Every sweep appends one line to `<program>.sweep.log`: time, what was removed, freed GB, errors.
+PRs on the runs' PER UNIT lines that are open, not drafts, not already shown as Ready in the report,
+and with no push, review or comment for 24 hours. One Limits item, with at most five numbers:
+`Stuck PRs: 3 (#12, #15, #18)`. It is reported when the set gains a PR, not again while the same
+PRs stay stuck, and clears when the set empties.
 
-## Failure handling
+### 3. Reports the ledger inbox size (one item)
 
-A forge or git error on one item skips that item and is logged; the sweep carries on. A sweep
-that cannot read the forge at all reports one item (`Cleanup: forge unreadable, PR checks skipped`)
-once. The sweep has a wall-clock bound (120s); work left over waits for the next sweep.
+Counts the files in `RUN_HOME/ledger-inbox/`. One Limits item, `Ledger inbox: <n> entries`, each
+time the count crosses a multiple of 100 upward. Stu files nothing and moves nothing: promotion is
+the owner's (the fleet design already requires an opt-in for it). The owner can start a groom job
+from the report like any other.
 
-## Left to the builder
+### 4. Frees disk when below the floor
 
-Exact item wording; how the epic check finds an objective's epic branch (objective file's
-`Final unit:` and branch name); forge calls through `stu_forge.py`; tests faking git, forge and
-disk the way 0.2.26 fakes quota.
+When the program has a `Disk floor:` and free space on the run home's volume (the same reading
+0.2.26 uses) is below it after the removals, the sweep runs the project's `cleanup_command` (new
+optional Stu config key) from `RUN_HOME`, with a 10-minute timeout and at most once per 30 minutes.
+No separate disk item: the 0.2.26 disk hold already reports it and clears when space returns.
+
+### 5. Reports what it keeps and its own failures (at most two items)
+
+- `Worktrees kept: <n> (<a> with unpushed or uncommitted work, <b> PR closed unmerged)`, for
+  candidates that failed only tests 1 or 4 for more than 7 days, reported when the count grows.
+- `Cleanup failing: <error>`, when the same error recurs on three sweeps in a row (for example the
+  forge login has expired). Cleared by a sweep without it.
+
+All sweep items live in the quiet report's sidecar beside the 0.2.27 Limits items, under the
+Limits heading, are replayed until `--sent`, and never set `push: yes`.
+
+## Headers and config
+
+No new program headers; the intervals are fixed for the first cut (60 minutes, 24 hours, 6 hours,
+7 days). Two new optional Stu config keys, added through the closed registry with their tests:
+`cleanup_command` and `cleanup_disposable`.
+
+## Deferred
+
+- **Epics.** The trial's epic was most likely a forge issue epic with every child closed, not an
+  epic branch; which one needs the owner's word. Not in this cut.
+- **Automatic ledger grooming.** It conflicts with owner-only promotion and races with the sessions
+  appending to the shared inbox. A proposal-only groom could come later.
+- **Stuck-PR actions** (a CI rerun, a merge-gate re-dispatch). Reported only for now.
+
+## Reconciliation of the self-review (2026-12-01)
+
+The first draft removed any merged worktree in the shared directory, used branch names to find
+PRs, deleted local branches, pruned worktree records, auto-dispatched a ledger groom, added four
+program headers, and gave the coordinator a new `sweep` step. The reviews found that:
+- the directory is shared by every session, so only worktrees on this program's own PER UNIT lines
+  may be candidates;
+- a squash merge plus deleted remote branch made the unpushed-work test fail on almost every
+  worktree, and branch-name lookup could match the wrong PR; the PR head commit test fixes both;
+- `git worktree remove` deletes ignored files such as local env files and databases;
+- the idle test alone does not show a live session; `lsof` and the in-progress checks do;
+- `git worktree prune` acts on the whole repo, and `git branch -d` always refuses after a squash;
+- a script cannot dispatch a groom job (jobs are program lines), and auto-grooming conflicts with
+  owner-only promotion;
+- a separate disk item duplicated 0.2.26's hold, and per-PR items and a removal count would have
+  made the coordinator talk more.
+The design above takes each fix. Calls made without the owner: no new headers, epics deferred,
+ledger grooming not automatic, branches kept.
