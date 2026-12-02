@@ -125,6 +125,20 @@ def test_pr_state():
           ("STATE merged", "MERGE_COMMIT " + SHA2, "LABELS -", "AUTO_MERGE off"))
 
 
+def test_pr_info():
+    doc = pr_doc(state="MERGED", isDraft=False, headRepository={"name": "app"},
+                 headRepositoryOwner={"login": "acme"}, updatedAt="2026-01-02T03:04:05Z")
+    rc, lines, _, _ = forge(["pr-info", "--slug", S, "--pr", "5"], {"pr view 5": doc})
+    check("pr_info", (rc, lines), (0, ["STATE merged", "DRAFT no", "HEAD_SHA " + SHA,
+                                       "HEAD_REPO acme/app", "UPDATED 2026-01-02T03:04:05Z", "OK"]))
+    doc = pr_doc(isDraft=True, headRepository=None, headRepositoryOwner=None,
+                 updatedAt="2026-01-02T03:04:05Z")
+    rc, lines, _, _ = forge(["pr-info", "--slug", S, "--pr", "5"], {"pr view 5": doc})
+    check("pr_info_deleted_fork", (rc, lines[1], lines[3]), (0, "DRAFT yes", "HEAD_REPO -"))
+    rc, lines, _, _ = forge(["pr-info", "--slug", S, "--pr", "5"], {"pr view 5": pr_doc()})
+    check("pr_info_without_updated_is_an_error", (rc, errcls(lines)), (3, "forge"))
+
+
 def test_checks():
     runs = [cr(1, "build / unit"), cr(2, "lint", "failure"), cr(3, "e2e", None, "in_progress"),
             cr(4, "docs", "skipped"), cr(5, "opt", "neutral")]
@@ -540,7 +554,7 @@ def test_misc():
 
 
 USAGE = {
-    "pr-state": [], "checks": [], "required-checks": [], "mergeable": [], "repo-settings": [],
+    "pr-state": [], "pr-info": [], "checks": [], "required-checks": [], "mergeable": [], "repo-settings": [],
     "merge-at": [], "arm": [], "disarm": [], "claim-state": [], "workflow-runs": [], "run-head": [],
     "run-jobs": [], "rerun-failed": [], "push-if-base-equals": [], "landed": [], "tag-for": [],
     "next-version": [], "tag-create": [], "gate-preflight": [], "default-branch": [],
@@ -564,7 +578,7 @@ def test_terminal_lines():
     check("unmatched gh is a forge error", (rc, errcls(lines)), (3, "forge"))
 
 
-for t in (test_pr_state, test_checks, test_required, test_mergeable_and_settings, test_merge_arm,
+for t in (test_pr_state, test_pr_info, test_checks, test_required, test_mergeable_and_settings, test_merge_arm,
           test_disarm_claim, test_runs, test_push, test_landed, test_tags, test_preflight, test_misc,
           test_terminal_lines):
     t()

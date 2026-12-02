@@ -69,7 +69,8 @@ def reset():
 
 def fleet(*args, now=T0, extra=None):
     env = dict(os.environ)
-    env.update({"STU_FLEET_FILE": STATE, "STU_FLEET_FORGE": STUB, "STU_FLEET_NOW": str(now)})
+    env.update({"STU_FLEET_FILE": STATE, "STU_FLEET_FORGE": STUB, "STU_FLEET_NOW": str(now),
+                "STU_FLEET_NO_SWEEP": "1"})  # `report` starts no sweep unless a test asks
     env.update(extra or {})
     p = subprocess.run([BIN] + list(args), capture_output=True, text=True, env=env)
     return p.returncode, p.stdout.splitlines(), p.stderr

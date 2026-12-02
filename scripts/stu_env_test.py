@@ -977,6 +977,27 @@ def test_quota_command_key():
         check("quota_command per repo", run(app, env_for(home, gh, **extra))[0], 3)
 
 
+def test_cleanup_keys():
+    """`cleanup_command` and `cleanup_disposable` are family-only free text, default empty."""
+    with tempfile.TemporaryDirectory() as tmp:
+        home, repo, gh = setup(tmp)
+        cfgp = os.path.join(repo, ".claude", "stu.md")
+        env = env_for(home, gh)
+        write(cfgp, "---\nowner: o\n---\n")
+        got = parse(run(repo, env)[1])
+        check("CLEANUP_COMMAND default", got.get("CLEANUP_COMMAND"), "")
+        check("CLEANUP_DISPOSABLE default", got.get("CLEANUP_DISPOSABLE"), "")
+        write(cfgp, "---\nowner: o\ncleanup_command: ~/bin/free-space --yes\n"
+                    "cleanup_disposable: build, .gradle\n---\n")
+        got = parse(run(repo, env)[1])
+        check("CLEANUP_COMMAND set", got.get("CLEANUP_COMMAND"), "~/bin/free-space --yes")
+        check("CLEANUP_DISPOSABLE set", got.get("CLEANUP_DISPOSABLE"), "build, .gradle")
+    for key in ("cleanup_command", "cleanup_disposable"):
+        with tempfile.TemporaryDirectory() as tmp:
+            home, app, lib, gh, extra, cfg = fam_setup(tmp, lib_over={key: "x"})
+            check("%s per repo" % key, run(app, env_for(home, gh, **extra))[0], 3)
+
+
 def test_merge_lock_key():
     """`merge_lock` is a family key: on|off, default off, validated, never per row."""
     with tempfile.TemporaryDirectory() as tmp:
@@ -1038,7 +1059,7 @@ for t in (test_review_round_one, test_flat_config_equivalence, test_flat_merge_m
           test_lookup_order, test_frontmatter_overrides, test_section_body,
           test_shell_safety, test_offline_origin_and_home_lookup,
           test_home_lookup_hash_slug_fallback, test_stu_config_missing,
-          test_bom_unclosed_and_exact_section, test_section_comments_and_triage_extra, test_merge_lock_key, test_fleet_max_lanes_key, test_owner_hold_key, test_quota_command_key):
+          test_bom_unclosed_and_exact_section, test_section_comments_and_triage_extra, test_merge_lock_key, test_fleet_max_lanes_key, test_owner_hold_key, test_quota_command_key, test_cleanup_keys):
     t()
 
 if FAILURES:
