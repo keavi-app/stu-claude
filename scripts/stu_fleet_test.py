@@ -3077,6 +3077,9 @@ def test_check_owner_go_and_drop():
     rc, out, err = pfleet("next", PROG)
     check("a not-started run does not release its after dependent", (out[0].startswith("done issue-7"), out[1]),
           (True, "owner later \u2014 after issue-7 not started"))
+    rc, out, err = pfleet("board", "launch", PROG, "--run", "later")
+    check("board launch refuses a dependent of a not-started run", (rc, "not started" in str(out) + str(err)),
+          (13, True))
     rc, out, err = pfleet("board", "checked", PROG, "--run", "issue-7", "--owner", "go")
     check("an owner go needs the line", rc, 2)
     rc, out, err = pfleet("board", "checked", PROG, "--run", "later", "--owner", "go", "--line", "go")
@@ -3310,15 +3313,16 @@ echo OK
         rc, clash in msg, "second objective the same day" in msg), (1, True, True))
     # which existing objectives keep their issue claimed
     for n, st in ((101, "stopped \u2014 BLOCKED: x"), (102, "settled"), (103, "waiting-on-human"),
-                  (104, "running"), (105, "fleet-relaunch 2026-01-01"), (106, "stopped \u2014 DONE: x")):
+                  (104, "running"), (105, "fleet-relaunch 2026-01-01"), (106, "stopped \u2014 DONE: x"),
+                  (108, "stopped \u2014 BLOCKED: cannot reach DONE")):
         write(os.path.join(home, "handoffs", "2020-01-01-issue-%d-objective.md" % n), "Run state: %s\n" % st)
     held_prog = os.path.join(home, "runs", "heldrow", "program.md")
     os.makedirs(os.path.dirname(held_prog))
     o107 = write(os.path.join(home, "handoffs", "2020-01-01-issue-107-objective.md"), "Run state: stopped \u2014 DONE: x\n")
     write(held_prog, HEADER + "\n## Runs\n- issue-107: %s | after: none | resources: none\n" % o107)
     claimed = stu_fleet.plain_claimed(home)
-    check("only a stopped DONE objective frees its issue", sorted(n for n in range(101, 108) if n in claimed),
-          [101, 102, 103, 104, 105, 107])
+    check("only a stopped DONE objective frees its issue", sorted(n for n in range(101, 109) if n in claimed),
+          [101, 102, 103, 104, 105, 107, 108])
     # a run dir that already holds files is refused and kept
     held_dir = os.path.join(home, "runs", "sixth")
     os.makedirs(held_dir)

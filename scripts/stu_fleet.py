@@ -1781,7 +1781,7 @@ def plain_claimed(run_home, programs_skip=None):
         if not m:
             continue
         st = re.search(r"(?m)^Run state:\s*(.*)$", text)
-        finished = bool(st and st.group(1).lower().startswith("stopped") and "DONE" in st.group(1))
+        finished = bool(st and re.match(r"stopped\s*(?:\u2014|--|-)?\s*DONE\b", st.group(1).strip(), re.I))
         if ap in live or not (ap in dropped or finished):
             held.setdefault(int(m.group(1)), path)
     for path, prog, board in progs:
@@ -2340,6 +2340,11 @@ def cmd_board(sub, a):
             held = fed_hold(run, {j["slug"]: j for j in effective_jobs(prog)})
             if held:
                 return refuse(EXIT_BOARD, "fleet-board: %s" % decision_line(run["slug"], *held))
+            unstarted = [x["slug"] for x in board if x["slug"] in run["after"]
+                         and x["state"] == "done" and x["stop"].startswith("check:")]
+            if unstarted:
+                return refuse(EXIT_BOARD, "fleet-board: %s waits on %s, which was not started" % (
+                    run["slug"], ",".join(unstarted)))
             why = previous_tree_refusal(run, b)
             if why:
                 return refuse(EXIT_BOARD, why)
