@@ -23,7 +23,7 @@ section holds one `### name` block of `key: value` lines per repo; the first is 
 integer, default 4, no ceiling; family-only) as `FLEET_MAX_LANES`; `owner_hold` (owner-only|
 any-question|none, default owner-only; family-only) as `OWNER_HOLD`; `quota_command` (a
 command that prints the week's usage as `seven_day: N% resets ...`, default empty; family-only)
-as `QUOTA_COMMAND`; `cleanup_command` (a command the fleet sweep runs from the run home when
+as `QUOTA_COMMAND`; `cleanup_command` (a command the fleet sweep runs from the run home, never the main checkout, when
 free disk is below the program's floor, default empty; family-only) as `CLEANUP_COMMAND`;
 `cleanup_disposable` (comma-separated directory or file names the sweep may delete as ignored
 build output, default empty; family-only) as `CLEANUP_DISPOSABLE`.

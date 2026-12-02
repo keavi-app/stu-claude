@@ -442,7 +442,8 @@ locked and has no submodules, and `git status --ignored` shows only disposable n
 uses `--force`, `prune` or branch deletion. It also reports (Limits items, each once, never
 `push: yes`): PRs stuck for a day, a ledger inbox grown by another hundred entries, worktrees kept
 for over a week, and a failure that repeated three sweeps. Below the `Disk floor:` it runs the
-`cleanup_command` Stu config key at most every 30 minutes with a timeout; `cleanup_disposable`
+`cleanup_command` Stu config key (run from `RUN_HOME`, so it needs absolute paths or must locate the
+project itself) at most every 30 minutes with a timeout; `cleanup_disposable`
 adds names to the ignored files a removal may delete. State is `<program>.sweep.json`, the log is
 `<program>.sweep.log`. The full design is `docs/superpowers/specs/2026-12-01-fleet-wave-cleanup-design.md`.
 

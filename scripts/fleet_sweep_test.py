@@ -218,6 +218,40 @@ def test_removal_and_its_safety_tests():
         sh("git", "-C", wt, "add", ".gitmodules")
         sh("git", "-C", wt, "commit", "-q", "-m", "mods")
         r.backdate(wt)
+    # status must not be hideable by configuration
+    r = Repo()
+    wt, row, num, f = r.unit()
+    sh("git", "-C", r.main, "config", "status.showUntrackedFiles", "no")
+    write(os.path.join(wt, "notes.txt"), "mine")
+    r.backdate(wt)
+    run_sweep(r, [row], {num: f})
+    check("status.showUntrackedFiles=no cannot hide an untracked file", survives(wt), True)
+
+    # an ignored FILE is never disposable, even when a parent directory has a listed name
+    r = Repo()
+    wt, row, num, f = r.unit()
+    write(os.path.join(wt, "src", "build", "keep.txt"), "tracked\n")
+    sh("git", "-C", wt, "add", "-f", "src/build/keep.txt")
+    sh("git", "-C", wt, "commit", "-q", "-m", "tracked build dir")
+    f["head_sha"] = sh("git", "-C", wt, "rev-parse", "HEAD")
+    r.backdate(wt)
+    write(os.path.join(wt, "src", "build", ".env"), "SECRET=1\n")
+    r.backdate(wt)
+    run_sweep(r, [row], {num: f})
+    check("an ignored file under a directory with a disposable name keeps the worktree", survives(wt), True)
+    os.remove(os.path.join(wt, "src", "build", ".env"))
+    r.backdate(wt)
+    run_sweep(r, [row], {num: f})
+    check("the same worktree without that file is removed", survives(wt), False)
+
+    # HEAD must be the branch on the PER UNIT line
+    r = Repo()
+    wt, row, num, f = r.unit()
+    run_sweep(r, [row.replace("feat/u1", "feat/other")], {num: f})
+    check("a worktree on a different branch than its PER UNIT line is kept", survives(wt), True)
+    run_sweep(r, [row.replace("| feat/u1 |", "| |")], {num: f})
+    check("an empty branch cell keeps it", survives(wt), True)
+
     kept("a worktree with submodules", mod=submodules, ahead=False, facts={"head_sha": "0" * 40})
 
 
@@ -301,7 +335,7 @@ def test_what_is_a_candidate():
           [{"id": "a", "path": "/p/q", "branch": "br", "pr": "#7"},
            {"id": "b", "path": "/p/r", "branch": "br", "pr": "o/r#8"}])
     check("pr cells", [fs.parse_pr(x) for x in ("#12", "12", "o/r#9", "https://github.com/o/r/pull/4", "none", "-", "PR #5 (merged)")],
-          [(None, "12"), (None, "12"), ("o/r", "9"), ("o/r", "4"), (None, None), (None, None), (None, "5")])
+          [(None, "12"), (None, "12"), (None, None), ("o/r", "4"), (None, None), (None, None), (None, None)])
 
 
 def test_failures_and_time():
@@ -350,14 +384,16 @@ def test_findings():
     facts[nums[1]]["draft"] = True
     facts[nums[2]]["updated"] = NOW - 3600
     ctx, st, _ = run_sweep(r, rows, facts, state="live", readied=["u4"])
-    check("stuck: open, not draft, quiet for a day, not already Ready", st["stuck"], sorted([nums[0], nums[4], nums[5], nums[6]]))
+    want = ["acme/app#%d" % n for n in (nums[0], nums[3], nums[4], nums[5], nums[6])]
+    check("stuck: open, not draft, quiet for a day, keyed by repo and number; one already shown as Ready still counts",
+          st["stuck"], want)
     key1, text = fs.findings(st)[0]
-    check("stuck item text", text, "Stuck PRs: 4 (#%d, #%d, #%d, #%d)" % tuple(st["stuck"]))
+    check("stuck item text", text, "Stuck PRs: 5 (%s)" % ", ".join("#" + w.split("#")[1] for w in want))
     ctx, st, _ = run_sweep(r, rows, facts, state="live", readied=["u4"], st=st)
     check("the same set keeps the same key", fs.findings(st)[0][0], key1)
     facts[nums[5]]["state"] = "merged"
     ctx, st, _ = run_sweep(r, rows, facts, state="live", readied=["u4"], st=st)
-    check("a PR leaving the set keeps the key", (fs.findings(st)[0][0], len(st["stuck"])), (key1, 3))
+    check("a PR leaving the set keeps the key", (fs.findings(st)[0][0], len(st["stuck"])), (key1, 4))
     facts[nums[2]]["updated"] = NOW - 90000
     ctx, st, _ = run_sweep(r, rows, facts, state="live", readied=["u4"], st=st)
     check("a PR joining the set changes the key", fs.findings(st)[0][0] != key1, True)
@@ -370,6 +406,17 @@ def test_findings():
     check("more than five names five and counts the rest", fs.findings(st)[0][1].endswith(", and 2 more)") and
           fs.findings(st)[0][1].startswith("Stuck PRs: 7 (#"), True)
     check("stuck PRs are found in a run that is not closed out, and none is removed", all(survives(u[0]) for u in units), True)
+
+    st2 = fs.empty_state()
+    st2["stuck"] = ["a/x#5", "b/y#5"]
+    check("two repos show repo#n", fs.findings(st2)[0][1], "Stuck PRs: 2 (a/x#5, b/y#5)")
+    rows2 = ["PER UNIT: u1 | HOLDS | /nowhere | br | https://github.com/a/x/pull/5 | live | x | y | none",
+             "PER UNIT: u2 | HOLDS | /nowhere | br | https://github.com/b/y/pull/5 | live | x | y | none"]
+    ctx, st2, _ = run_sweep(r, rows2, {5: dict(units[0][3], state="open")}, state="live")
+    check("the same number in two repos is two stuck PRs", st2["stuck"], ["a/x#5", "b/y#5"])
+    check("parse_pr takes only #n, n or a PR URL", [fs.parse_pr(x) for x in (
+        "#12", "12", "https://github.com/o/r/pull/12", "none", "pending (#12)", "o/r#12", "fix 12 later", "")],
+          [(None, "12"), (None, "12"), ("o/r", "12"), (None, None), (None, None), (None, None), (None, None), (None, None)])
 
     inbox = os.path.join(TMP, "inbox")
     os.makedirs(inbox)
@@ -420,6 +467,32 @@ def test_kept():
     check("a worktree that no longer fails only 1 or 4 leaves the count, a new one adds", (st["kept_count"], kept_items(st)[0][0] != k1), (2, True))
 
 
+def test_kept_no_pr():
+    r = Repo()
+    wt, row, num, f = r.unit()
+    row = row.replace("| #%d |" % num, "| none |")
+    ctx, st, _ = run_sweep(r, [row], {num: f})
+    ctx, st, _ = run_sweep(r, [row], {num: f}, st=st, now=NOW + 8 * 86400)
+    check("a row with no PR is not unpushed work", [t for _, t in kept_items(st)], [
+        "Worktrees kept: 1 (0 with unpushed or uncommitted work, 0 PR closed unmerged, 1 with no merged PR of its own)"])
+
+
+def test_fetch_is_quiet():
+    r = Repo()
+    wt, row, num, f = r.unit(ahead=True)
+    calls = []
+    real = fs.git
+    fs.git = lambda args, **kw: (calls.append(list(args)), real(args, **kw))[1]
+    try:
+        run_sweep(r, [row], {num: dict(f, head_sha="1" * 40)})
+    finally:
+        fs.git = real
+    fetches = [c for c in calls if "fetch" in c]
+    check("the PR ref fetch turns gc and maintenance off and writes no FETCH_HEAD", (
+        bool(fetches), all(c[:4] == ["-c", "gc.auto=0", "-c", "maintenance.auto=false"] and
+                           "--no-write-fetch-head" in c for c in fetches)), (True, True))
+
+
 def test_cleanup():
     free = [50.0]
     marker = os.path.join(TMP, "cleanup-ran")
@@ -449,10 +522,17 @@ def test_cleanup():
     check("a command that outlives its timeout is killed and reported", (time.time() - t0 < 10, ctx.errors), (True, ["cleanup command timed out"]))
     ctx, st = go(NOW + 50000, cmd="exit 3", st=st)
     check("a failing command is an error", ctx.errors, ["cleanup command failed"])
+    n = open(marker).read().count("ran")
+    ctx = fs.Ctx(now=NOW + 90000, runs=[], floor=100, free_fn=lambda: 50.0, cleanup_cmd=cmd,
+                 cleanup_dir=os.path.join(TMP, "no-such-dir"), log_fn=lambda x: logged.append(x))
+    logged = []
+    st, _ = fs.sweep(ctx, fs.empty_state())
+    check("a missing cleanup directory skips the command, logs it and is not an error",
+          (open(marker).read().count("ran"), ctx.errors, any("skipped" in x for x in logged)), (n, [], True))
 
 
 for t in (test_removal_and_its_safety_tests, test_disposable_and_process, test_what_is_a_candidate,
-          test_failures_and_time, test_findings, test_kept, test_cleanup, test_state_float_stamps):
+          test_failures_and_time, test_findings, test_kept, test_kept_no_pr, test_fetch_is_quiet, test_cleanup, test_state_float_stamps):
     t()
 shutil.rmtree(TMP, ignore_errors=True)
 if FAILURES:

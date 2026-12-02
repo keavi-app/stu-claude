@@ -2848,7 +2848,9 @@ def test_sweep_report():
     cscript = write(os.path.join(PDIR, "cleanup.sh"), "#!/bin/sh\necho x >> %s\n" % cm)
     os.chmod(cscript, 0o755)
     cex = {"STU_FLEET_LSOF": lsof, "STU_FLEET_WORKTREES_DIR": wt, "STU_FLEET_LEDGER_DIR": ledger,
-           "STU_FLEET_CLEANUP_COMMAND": cscript, "STU_FLEET_FREE_GB": "50"}
+           "STU_FLEET_CLEANUP_COMMAND": cscript, "STU_FLEET_FREE_GB": "50",
+           # never the real HOME or the repo's Stu config: its run home may not exist on this machine
+           "HOME": os.path.join(PDIR, "home"), "STU_CONFIG": os.path.join(PDIR, "no-such-stu.md")}
     os.remove(PROG + ".sweep.json")
     pfleet("sweep", PROG, extra=dict(cex))
     pfleet("sweep", PROG, extra=dict(cex), now=T0 + 10 * 60)

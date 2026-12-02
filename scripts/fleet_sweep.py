@@ -141,14 +141,13 @@ def per_unit_rows(text):
 
 
 def parse_pr(field):
-    """-> (slug or None, number or None) from a PER UNIT PR cell: `#12`, `12`, `o/r#12` or a URL."""
-    m = re.search(r"([\w.-]+/[\w.-]+)/pull/(\d+)", field)
+    """-> (slug or None, number or None) from a PER UNIT PR cell. Only `#12`, a bare `12` or a PR URL
+    count; anything else (prose, a branch name, `none`) is no PR."""
+    field = field.strip()
+    m = re.match(r"^https?://[^/\s]+/([\w.-]+/[\w.-]+)/pull/(\d+)/?$", field)
     if m:
         return m.group(1), m.group(2)
-    m = re.search(r"([\w.-]+/[\w.-]+)#(\d+)", field)
-    if m:
-        return m.group(1), m.group(2)
-    m = re.search(r"(?<![\w/.-])#?(\d+)(?![\w/.-])", field)
+    m = re.match(r"^#?(\d+)$", field)
     return (None, m.group(1)) if m else (None, None)
 
 
@@ -224,13 +223,16 @@ def inside(path, root):
 
 
 def disposable_ignored(path, names):
-    return any(part in names for part in path.rstrip("/").split("/"))
+    """Only a collapsed ignored directory (status prints it with a trailing `/`) whose own final
+    name is listed. An ignored file, anywhere, is never disposable."""
+    return path.endswith("/") and path.rstrip("/").split("/")[-1] in names
 
 
 def read_status(wt, names):
     """-> (problems, why): problems is [] when the tree has no tracked change, no untracked file and
     no ignored path outside `names`; `why` is False when status could not be read (a refusal)."""
-    rc, out, _ = git(["--no-optional-locks", "status", "--porcelain", "-z", "--ignored"], cwd=wt)
+    rc, out, _ = git(["--no-optional-locks", "status", "--porcelain", "-z", "--untracked-files=all",
+                      "--ignored=matching"], cwd=wt)
     if rc != 0:
         return ["cannot read status"], False
     problems, parts, i = [], out.split("\0"), 0
@@ -296,6 +298,8 @@ def evaluate(ctx, row, fresh_lsof=False):
         head = ""
     if not head.startswith("ref: refs/heads/"):
         bad("state", "HEAD is detached or unreadable")
+    elif not row["branch"] or head != "ref: refs/heads/" + row["branch"]:
+        bad("state", "HEAD is not the branch on its PER UNIT line")
     for name in IN_PROGRESS:
         if os.path.exists(os.path.join(gd, name)):
             bad("state", "%s in progress" % name)
@@ -334,6 +338,7 @@ def check_pr(ctx, wt, row, ev):
 
     hint, num = parse_pr(row["pr"])
     if not num:
+        ev["no_pr"] = True
         bad("pr", "no PR on its PER UNIT line")
         return
     remotes = remotes_of(wt)
@@ -354,6 +359,7 @@ def check_pr(ctx, wt, row, ev):
         bad("pr", "PR is %s" % info["state"])
         return
     if info["head_repo"].lower() not in mine:
+        ev["no_pr"] = True
         bad("pr", "PR head repository is not one of the worktree's remotes")
         return
     rc, head, _ = git(["rev-parse", "HEAD"], cwd=wt)
@@ -366,7 +372,8 @@ def check_pr(ctx, wt, row, ev):
     if rc not in (0, 1):  # the PR's head commit is not here yet: fetch the PR ref, then ask again
         for name, s in remotes:
             if s and s.lower() == used.lower():
-                git(["fetch", "--quiet", name, "refs/pull/%s/head" % num], cwd=wt, timeout=90)
+                git(["-c", "gc.auto=0", "-c", "maintenance.auto=false", "fetch", "--quiet",
+                     "--no-write-fetch-head", name, "refs/pull/%s/head" % num], cwd=wt, timeout=90)
         rc = git(["merge-base", "--is-ancestor", head, sha], cwd=wt)[0]
     if rc != 0:
         bad("pr", "HEAD is not covered by the PR's head commit" if rc == 1 else
@@ -384,7 +391,8 @@ class Ctx:
         raises ForgeError.           lsof_fn() -> ([cwd paths], None) or (None, why).
       disposable: extra directory names.     ledger_dir: the inbox directory or None.
       floor: the program's disk floor in G or None.   free_fn() -> free G.
-      cleanup_cmd: shell command or "".      cleanup_dir: its cwd.   cleanup_timeout seconds.
+      cleanup_cmd: shell command or "".      cleanup_dir: its cwd (RUN_HOME: the main checkout is
+        read-only while agents run, so the command must use absolute paths or find the project itself).   cleanup_timeout seconds.
       log(text): appends one line to the sweep log."""
 
     def __init__(self, **kw):
@@ -460,15 +468,14 @@ def disposable_names(raw):
 
 
 def stuck_prs(ctx, rows_by_run):
-    """-> sorted PR numbers that are open, not draft, not shown as Ready, idle for over 24 hours;
-    None when the time bound cut the pass short."""
+    """-> sorted `repo#number` keys of PRs that are open, not draft, idle for over 24 hours (a PR
+    already shown as Ready counts: open and idle is stuck); None when the time bound cut the pass
+    short."""
     found = set()
     for run, rows in rows_by_run:
         for row in rows:
             if ctx.out_of_time():
                 return None
-            if row["id"] in run["readied"]:
-                continue
             hint, num = parse_pr(row["pr"])
             if not num:
                 continue
@@ -484,9 +491,9 @@ def stuck_prs(ctx, rows_by_run):
                     continue
                 if info["state"] == "open" and not info["draft"] and \
                         ctx.now - info["updated"] > STUCK_SECONDS:
-                    found.add(int(num))
+                    found.add("%s#%d" % (s.lower(), int(num)))
                 break
-    return sorted(found)
+    return sorted(found, key=lambda k: (k.rpartition("#")[0], int(k.rpartition("#")[2])))
 
 
 def run_cleanup(ctx, st):
@@ -501,6 +508,9 @@ def run_cleanup(ctx, st):
         ctx.log("disk reading failed: %s" % e)
         return
     if free >= ctx.floor or ctx.now - st["cleanup_last"] < CLEANUP_GAP:
+        return
+    if not ctx.cleanup_dir or not os.path.isdir(ctx.cleanup_dir):
+        ctx.log("cleanup command skipped: its directory %s does not exist" % ctx.cleanup_dir)
         return
     st["cleanup_last"] = ctx.now
     try:
@@ -567,7 +577,7 @@ def sweep(ctx, st):
                 f = ev["fail"]
                 if f and f <= {"pr", "dirty"} and ev["pr_state"] != "open":
                     closed = ev["pr_state"] == "closed" and "dirty" not in f
-                    kept_now[row["path"]] = "b" if closed else "a"
+                    kept_now[row["path"]] = "c" if ev.get("no_pr") else "b" if closed else "a"
                 continue
             again = evaluate(ctx, row, fresh_lsof=True)  # everything again, right before removal
             if not again["ok"]:
@@ -622,7 +632,11 @@ def findings(st):
     out = []
     if st["stuck"]:
         nums = st["stuck"]
-        shown = ", ".join("#%d" % x for x in nums[:5])
+        repos = {x.rpartition("#")[0] for x in nums if isinstance(x, str)}
+
+        def name(x):  # old states held bare numbers
+            return "#%d" % x if isinstance(x, int) else (x if len(repos) > 1 else "#" + x.rpartition("#")[2])
+        shown = ", ".join(name(x) for x in nums[:5])
         if len(nums) > 5:
             shown += ", and %d more" % (len(nums) - 5)
         out.append(("sweep-stuck:%d" % st["stuck_gen"], "Stuck PRs: %d (%s)" % (len(nums), shown)))
@@ -632,9 +646,10 @@ def findings(st):
         old = [v for v in st["kept"].values() if st["finished"] - v["t"] > KEPT_SECONDS]
         a = sum(1 for v in old if v["kind"] == "a")
         b = sum(1 for v in old if v["kind"] == "b")
+        c = sum(1 for v in old if v["kind"] == "c")
         out.append(("sweep-kept:%d" % st["kept_gen"],
-                    "Worktrees kept: %d (%d with unpushed or uncommitted work, %d PR closed unmerged)" % (
-                        st["kept_count"], a, b)))
+                    "Worktrees kept: %d (%d with unpushed or uncommitted work, %d PR closed unmerged%s)" % (
+                        st["kept_count"], a, b, ", %d with no merged PR of its own" % c if c else "")))
     bad = sorted(e for e, k in st["errors"].items() if k >= FAIL_STREAK)
     if bad:
         out.append(("sweep-failing:" + hashlib.sha1(bad[0].encode("utf-8")).hexdigest()[:8],

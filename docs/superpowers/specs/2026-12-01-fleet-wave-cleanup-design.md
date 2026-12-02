@@ -73,8 +73,8 @@ skip reason and error goes to `<program>.sweep.log`; removals are not reported t
 
 ### 2. Reports stuck PRs (one item)
 
-PRs on the runs' PER UNIT lines that are open, not drafts, not already shown as Ready in the report,
-and with no push, review or comment for 24 hours. One Limits item, with at most five numbers:
+PRs on the runs' PER UNIT lines that are open, not drafts,
+and with no push, review or comment for 24 hours (a PR already shown as Ready still counts). One Limits item, with at most five numbers:
 `Stuck PRs: 3 (#12, #15, #18)`. It is reported when the set gains a PR, not again while the same
 PRs stay stuck, and clears when the set empties.
 
@@ -89,7 +89,8 @@ from the report like any other.
 
 When the program has a `Disk floor:` and free space on the run home's volume (the same reading
 0.2.26 uses) is below it after the removals, the sweep runs the project's `cleanup_command` (new
-optional Stu config key) from `RUN_HOME`, with a 10-minute timeout and at most once per 30 minutes.
+optional Stu config key) from `RUN_HOME` (the main checkout is read-only while agents run, so the
+command must use absolute paths or locate the project itself; a missing directory skips it, logged), with a 10-minute timeout and at most once per 30 minutes.
 No separate disk item: the 0.2.26 disk hold already reports it and clears when space returns.
 
 ### 5. Reports what it keeps and its own failures (at most two items)
@@ -126,7 +127,10 @@ program headers, and gave the coordinator a new `sweep` step. The reviews found 
 - a squash merge plus deleted remote branch made the unpushed-work test fail on almost every
   worktree, and branch-name lookup could match the wrong PR; the PR head commit test fixes both;
 - `git worktree remove` deletes ignored files such as local env files and databases;
-- the idle test alone does not show a live session; `lsof` and the in-progress checks do;
+- the idle test alone does not show a live session; `lsof` and the in-progress checks do. The
+  process check sees working directories only, so a process that merely has a file open elsewhere
+  is invisible to it; protection rests on the run being done, the PR-head test, the clean-tree test
+  and the 6-hour idle test together;
 - `git worktree prune` acts on the whole repo, and `git branch -d` always refuses after a squash;
 - a script cannot dispatch a groom job (jobs are program lines), and auto-grooming conflicts with
   owner-only promotion;
@@ -145,3 +149,9 @@ path to sit inside `WORKTREES_DIR` and to be a worktree the repository's git rec
 alone (`forge: auth`), never with a PR number or message. A `lsof` that lists no processes counts as
 unreadable, and the worktree is kept. Sweep state stamps are saved as floats; the loader accepts
 them, since a type match would have reset the 60-minute gate and the 30-minute cleanup gap.
+
+Review fixes (same day): status is read with `--untracked-files=all --ignored=matching`; only a
+collapsed ignored directory named in the list is disposable, never an ignored file; HEAD must be
+the branch on the PER UNIT line; a PR cell is `#n`, a bare number or a PR URL, else no PR; rows with
+no PR of their own are counted apart from unpushed work; stuck PRs are keyed by repo and number;
+the PR-ref fetch runs with gc and maintenance off and no FETCH_HEAD write.

@@ -34,8 +34,9 @@ owner_hold:
 # and `seven_day_fable: 5% resets <time>`. A fleet program's `Quota cap:` and `Fable cap:` read it.
 # Leave blank when there is none; a program with a cap then fails `stu-fleet program check`:
 quota_command:
-# Cleanup command: a command the fleet sweep runs from the run home when free disk is below a
-# program's `Disk floor:` (at most once per 30 minutes, 10-minute timeout). Leave blank for none:
+# Cleanup command: a command the fleet sweep runs from RUN_HOME (never the main checkout, which is
+# read-only while agents run, so use absolute paths or locate the project yourself) when free disk
+# is below a program's `Disk floor:` (at most once per 30 minutes, 10-minute timeout). Blank for none:
 cleanup_command:
 # Cleanup disposable: comma-separated names of ignored build output the sweep may delete along with
 # a merged worktree (it already knows common ones such as node_modules and build). Blank adds none:
