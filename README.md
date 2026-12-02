@@ -225,10 +225,10 @@ Cost is roughly context size times number of turns, so stu bounds both.
 
 ## Fleet (experimental)
 
-`/stu:fleet <program path>` turns the main session into a coordinator for several objectives at
+`/stu:fleet <program path>` (or plain words, such as `#123 and #124, quota cap 60%`, which `stu-fleet program new` turns into a program and one objective per issue, each issue checked by a verifier before its run starts) turns the main session into a coordinator for several objectives at
 once. It launches one supervised `/stu:run` per objective as a background subagent, keeps a board
 of their states, and brings you what needs you. The scripts hold the state and the decisions
-(`stu-fleet program check`, `board show|launch|record|requeue|idle|relaunch|judgment|draft|settled|set-limit`, `spend`, `actuals`, `next`, `brief`, `answer`, `report`, `sweep`); the skill carries them out. The program file
+(`stu-fleet program check`, `program new`, `board show|launch|record|requeue|idle|relaunch|check-start|checked|judgment|draft|settled|set-limit`, `spend`, `actuals`, `next`, `brief`, `answer`, `report`, `sweep`); the skill carries them out. The program file
 (owner, lane cap, runs and their `after:` and `resources:`, the merge lock) is described in
 [the fleet design](docs/fleet-design.md), "The program file". Claude Code only: Codex has no fleet
 binding yet.

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.30
+
+- Fleet from plain words, with a check before launch. `/stu:fleet #123, #124, quota cap 60%` now
+  runs the new `stu-fleet program new`, which reads each issue (new `stu-forge issue-info`), writes a
+  program and one objective per issue, and marks any default limit as a default. A run whose Runs line
+  carries `| check: #<n>` is first checked by a `stu:verifier` (new board states `check` and
+  `checking`, `board check-start`, `board checked`): a held or fixed issue is reported once as
+  `Not started:` and can be started with one word. Nothing from an issue body reaches an objective.
+  An objective written for a run, never run before, starts at cycle 1 with no premise check.
+
 ## 0.2.29
 
 - Fleet sweep closes finished issue epics and reports unfiled issues. Set the new `epic_label` Stu
