@@ -2955,6 +2955,212 @@ def report_dummy():
     return {"version": 1, "last_n": 0, "runs": [], "confirmed": [], "asks": {}, "added": {},
             "attached": {}, "limits": [], "note": False, "pending": None}
 
+# ---- plain launch: the check states ---------------------------------------------------
+
+SB0 = "Run state: running\nCycles used: 0/4\nMerged: NONE\nReadied: NONE\nClosed: NONE\nLast handoff: none\n"
+
+
+def cprogram(runs, header=HEADER, tail=""):
+    """runs: (slug, objective, after, check issue or None)."""
+    if os.path.exists(PROG + ".report.json"):
+        os.remove(PROG + ".report.json")
+    return write(PROG, header + "\n## Runs\n" + "".join(
+        "- %s: %s | after: %s | resources: none%s\n" % (r[0], r[1], r[2], " | check: #%d" % r[3] if r[3] else "")
+        for r in runs) + tail)
+
+
+def rulings_objective(name, body="", cap="4"):
+    return write(os.path.join(PDIR, "%s-objective.md" % name),
+                 "# Objective: %s\n\nWritten 2026-01-01. Mode: plain. Cycle cap: %s.\n\n"
+                 "## Rulings already given\n\n%s\n## Scoreboard\n\n%s" % (name, cap, body, SB0))
+
+
+def verdict_file(text):
+    return write(os.path.join(PDIR, "verifier-return.md"), text)
+
+
+def board_row(slug):
+    rc, out, err = pfleet("board", "show", PROG)
+    return [x for x in out if x.startswith("- %s |" % slug)][0]
+
+
+def start_check(slug):
+    rc, out, err = pfleet("board", "check-start", PROG, "--run", slug)
+    return rc, out, [x[len("nonce: "):] for x in out if x.startswith("nonce: ")]
+
+
+def test_check_states():
+    oa = rulings_objective("ca")
+    ob = rulings_objective("cb")
+    cprogram([("issue-1", oa, "none", 1), ("issue-2", ob, "issue-1", 2)])
+    rc, out, err = pfleet("program", "check", PROG)
+    check("a check field passes program check", rc, 0)
+    rc, out, err = pfleet("board", "show", PROG)
+    check("a run with a check field starts in the check state", (out[0].split(" | ")[1], out[1].split(" | ")[1]),
+          ("state: check", "state: check"))
+    rc, out, err = pfleet("next", PROG)
+    check("next prints check for a check run, with the verifier model", (out[0], out[1]), (
+        "check issue-1 \u2014 issue #1 | model: sonnet", "check issue-2 \u2014 issue #2 | model: sonnet"))
+    rc, out, nonces = start_check("issue-1")
+    check("check-start prints a nonce and moves the run to checking", (rc, len(nonces), "state: checking" in out[0]),
+          (0, 1, True))
+    n1 = nonces[0]
+    rc, out, err = pfleet("next", PROG)
+    check("next never prints check for a run in checking", (out[0], out[1]), (
+        "checking issue-1", "check issue-2 \u2014 issue #2 | model: sonnet"))
+    rc, out, _ = start_check("issue-1")
+    check("a second check-start is refused", (rc, out[0].startswith("REFUSED")), (13, True))
+    # late and wrong returns change nothing
+    rc, out, err = pfleet("board", "checked", PROG, "--run", "issue-2", "--nonce", n1,
+                          "--return", verdict_file("PREMISE HOLDS\n"))
+    check("checked refuses a run not in checking", rc, 13)
+    rc, out, err = pfleet("board", "checked", PROG, "--run", "issue-1", "--nonce", "stu-other",
+                          "--return", verdict_file("PREMISE HOLDS\n"))
+    check("checked refuses a wrong nonce", (rc, "state: checking" in board_row("issue-1")), (13, True))
+    # PARTIAL queues and writes nothing to the objective
+    before = open(oa, "rb").read()
+    rc, out, err = pfleet("board", "checked", PROG, "--run", "issue-1", "--nonce", n1, "--return",
+                          verdict_file("PREMISE PARTIAL \u2014 part of it is fixed\n- item one\n- item two\n"))
+    check("PARTIAL queues the run", (rc, "state: queued" in board_row("issue-1"), "nonce: none" in board_row("issue-1")),
+          (0, True, True))
+    check("PARTIAL writes nothing to the objective", open(oa, "rb").read(), before)
+    rc, out, err = pfleet("board", "checked", PROG, "--run", "issue-1", "--nonce", n1,
+                          "--return", verdict_file("PREMISE HOLDS\n"))
+    check("a duplicate return after the verdict changes nothing", (rc, "state: queued" in board_row("issue-1")), (13, True))
+    rc, out, err = pfleet("next", PROG)
+    check("a held issue starts and its dependent waits", (out[0].startswith("start issue-1"), out[1]), (
+        True, "check issue-2 \u2014 issue #2 | model: sonnet"))
+
+
+def test_check_verdicts():
+    def run_verdict(text, issue=5):
+        o = rulings_objective("cv")
+        cprogram([("issue-%d" % issue, o, "none", issue)])
+        rc, out, nonces = start_check("issue-%d" % issue)
+        rc, out, err = pfleet("board", "checked", PROG, "--run", "issue-%d" % issue, "--nonce", nonces[0],
+                              "--return", verdict_file(text))
+        return rc, board_row("issue-%d" % issue)
+    rc, row = run_verdict("PREMISE HOLDS\n")
+    check("HOLDS queues", (rc, "state: queued" in row, "stop: none" in row), (0, True, True))
+    rc, row = run_verdict("PREMISE STALE \u2014 fixed in abc | with a pipe\n")
+    check("STALE is done and not started, the pipe replaced", (rc, "state: done" in row, row.endswith(
+        "stop: check: STALE fixed in abc / with a pipe")), (0, True, True))
+    rc, row = run_verdict("PREMISE WRONG\nthe code differs\nload-bearing because: the handler is not there\n")
+    check("WRONG with its load-bearing line is done", (rc, "state: done" in row, "stop: check: WRONG the code differs" in row),
+          (0, True, True))
+    rc, row = run_verdict("PREMISE WRONG\nthe code differs\n")
+    check("WRONG without a load-bearing line is no verdict, an owner ask", (
+        "state: owner" in row, row.endswith("stop: check: no verdict in the verifier return")), (True, True))
+    rc, row = run_verdict("PREMISE VACUOUS: nothing to test\n")
+    check("VACUOUS is an owner ask with its line", ("state: owner" in row, row.endswith("stop: check: nothing to test")),
+          (True, True))
+    rc, row = run_verdict("PREMISE UNVERIFIED\nI could not reach the repo\n")
+    check("UNVERIFIED takes the next line", row.endswith("stop: check: I could not reach the repo"), True)
+    rc, row = run_verdict("**PREMISE HOLDS**\n")
+    check("a bold verdict is no verdict", ("state: owner" in row, "no verdict" in row), (True, True))
+    rc, row = run_verdict("Looking at it...\nPREMISE HOLDS\n")
+    check("a preamble is no verdict", ("state: owner" in row, "no verdict" in row), (True, True))
+    rc, row = run_verdict("PREMISE HOLDS\nPREMISE STALE\n")
+    check("two verdict lines are no verdict", ("state: owner" in row, "no verdict" in row), (True, True))
+    rc, row = run_verdict("")
+    check("an empty return is no verdict", ("state: owner" in row, "no verdict" in row), (True, True))
+
+
+def test_check_owner_go_and_drop():
+    o = rulings_objective("cg", body="- 2026-01-01 earlier (by: owner)\n")
+    cprogram([("issue-7", o, "none", 7), ("later", rulings_objective("cl"), "issue-7", None)])
+    rc, out, nonces = start_check("issue-7")
+    rc, out, err = pfleet("board", "checked", PROG, "--run", "issue-7", "--owner", "go", "--line", "go")
+    check("an owner go is refused while the run is checking", rc, 13)
+    pfleet("board", "checked", PROG, "--run", "issue-7", "--nonce", nonces[0],
+           "--return", verdict_file("PREMISE STALE \u2014 already fixed\n"))
+    rc, out, err = pfleet("next", PROG)
+    check("a not-started run does not release its after dependent", (out[0].startswith("done issue-7"), out[1]),
+          (True, "owner later \u2014 after issue-7 not started"))
+    rc, out, err = pfleet("board", "checked", PROG, "--run", "issue-7", "--owner", "go")
+    check("an owner go needs the line", rc, 2)
+    rc, out, err = pfleet("board", "checked", PROG, "--run", "later", "--owner", "go", "--line", "go")
+    check("an owner go on a queued run is refused", rc, 13)
+    rc, out, err = pfleet("board", "checked", PROG, "--run", "issue-7", "--owner", "go", "--line",
+                          "yes, start it anyway")
+    text = open(o).read()
+    check("an owner go writes the ruling with the owner mark and queues the run", (
+        rc, "yes, start it anyway (by: owner)" in text, text.index("yes, start it") < text.index("## Scoreboard"),
+        "state: queued" in board_row("issue-7"), board_row("issue-7").endswith("stop: none")), (0, True, True, True, True))
+    check("the earlier ruling is kept", "- 2026-01-01 earlier (by: owner)" in text, True)
+    rc, out, err = pfleet("board", "checked", PROG, "--run", "issue-7", "--owner", "drop", "--line", "no")
+    check("a drop after the go is refused", rc, 13)
+    # drop keeps the check stop
+    o2 = rulings_objective("cd")
+    cprogram([("issue-8", o2, "none", 8)])
+    rc, out, nonces = start_check("issue-8")
+    pfleet("board", "checked", PROG, "--run", "issue-8", "--nonce", nonces[0],
+           "--return", verdict_file("PREMISE VACUOUS: unclear\n"))
+    before = open(o2, "rb").read()
+    rc, out, err = pfleet("board", "checked", PROG, "--run", "issue-8", "--owner", "drop", "--line", "drop it")
+    row = board_row("issue-8")
+    check("an owner drop leaves the run done with its check stop and the objective untouched", (
+        rc, "state: done" in row, "stop: check: unclear" in row, open(o2, "rb").read()), (0, True, True, before))
+    # a run that ever launched is not "not started", whatever its stop says
+    o4 = rulings_objective("cl4")
+    cprogram([("issue-4", o4, "none", 4)], tail="\n## Fleet board\n" + brd(
+        "issue-4", "done", l=1, p="check: STALE x") + "\n" + FLEET0 + "\n")
+    rc, out, err = pfleet("board", "checked", PROG, "--run", "issue-4", "--owner", "go", "--line", "go")
+    check("an owner go on a run with launches is refused", (rc, "state: done" in board_row("issue-4")), (13, True))
+    # an objective with no rulings heading refuses and writes nothing
+    o3 = write(os.path.join(PDIR, "cn-objective.md"), "# Objective: cn\n\nWritten 2026-01-01. Mode: plain. Cycle cap: 4.\n\n## Scoreboard\n\n" + SB0)
+    cprogram([("issue-9", o3, "none", 9)])
+    rc, out, nonces = start_check("issue-9")
+    pfleet("board", "checked", PROG, "--run", "issue-9", "--nonce", nonces[0], "--return", verdict_file("PREMISE STALE x\n"))
+    before = open(o3, "rb").read()
+    rc, out, err = pfleet("board", "checked", PROG, "--run", "issue-9", "--owner", "go", "--line", "go")
+    check("an owner go with no rulings section is refused and writes nothing", (
+        rc, open(o3, "rb").read(), "state: done" in board_row("issue-9")), (13, before, True))
+
+
+def test_check_budget_and_holds():
+    oa, ob = rulings_objective("ba", cap="4"), rulings_objective("bb", cap="6")
+    cprogram([("issue-1", oa, "none", 1), ("issue-2", ob, "none", 2)])
+    rc, out, err = pfleet("next", PROG)
+    check("the budget is the sum of caps before any check", [x for x in out if x.startswith("budget:")], ["budget: 0/10"])
+    rc, out, nonces = start_check("issue-2")
+    pfleet("board", "checked", PROG, "--run", "issue-2", "--nonce", nonces[0], "--return", verdict_file("PREMISE STALE x\n"))
+    rc, out, err = pfleet("next", PROG)
+    check("a not-started run's cap is out of the sum-of-caps budget", [x for x in out if x.startswith("budget:")], ["budget: 0/4"])
+    # standing holds stop check dispatches
+    cprogram([("issue-3", rulings_objective("bc"), "none", 3)], header=HEADER + "Quota cap: 50%\nDisk floor: 100G\n")
+    rc, out, err = lfleet("next", PROG, free="500", cmd=QUOTA_CMD)
+    check("a check is dispatched under the limits", out[0].startswith("check issue-3"), True)
+    rc, out, err = lfleet("board", "check-start", PROG, "--run", "issue-3", free="50")
+    check("check-start is refused while disk is below its floor", (rc, "disk" in out[0]), (13, True))
+    rc, out, err = lfleet("next", PROG, free="50")
+    check("next holds a check while disk is below its floor", out[0].startswith("wait issue-3"), True)
+
+
+def test_check_report():
+    o = rulings_objective("rn")
+    cprogram([("issue-4", o, "none", 4), ("issue-5", rulings_objective("rm"), "none", 5),
+              ("after-4", rulings_objective("ra"), "issue-4", None)],
+             tail="\n## Fleet board\n" + brd("issue-4", "done", p="check: STALE already fixed in abc") + "\n" + brd(
+                 "issue-5", "owner", p="check: the issue does not say which screen") + "\n" + FLEET0 + "\n")
+    rc, out, err = pfleet("report", PROG)
+    text = "\n".join(out)
+    check("a run not started is reported as Not started, never Done, on the first report", (
+        "Not started: #4 (already fixed in abc); say go to start it." in out, "Done:" in text), (True, False))
+    check("a check ask has its own title", "Q1. #5 the issue does not say which screen" in out, True)
+    check("a dependent of a not-started run is an ordinary owner ask", "Q2. after-4 waits on a run that was not started" in out, True)
+    rc, out2, err = pfleet("report", PROG)
+    check("an unconfirmed Not started item replays", ("Not started: #4 (already fixed in abc); say go to start it." in out2,
+                                                       out2[0]), (True, "May repeat an earlier message."))
+    pfleet("report", PROG, "--sent", batch_id(out2))
+    rc, out3, err = pfleet("report", PROG)
+    check("a confirmed Not started item is not reported again", "Not started" in "\n".join(out3), False)
+    # an owner drop keeps the check stop and reports nothing more
+    pfleet("board", "checked", PROG, "--run", "issue-5", "--owner", "drop", "--line", "drop it")
+    rc, out4, err = pfleet("report", PROG)
+    check("a dropped run reports once as Not started", [x for x in out4 if x.startswith("Not started")],
+          ["Not started: #5 (the issue does not say which screen); say go to start it."])
+
 
 for t in (test_no_file_means_no_hold, test_lock_take_basics, test_hold_refuses_take,
           test_hold_returns_holder_and_records_landing, test_release_landed_during_hold,
@@ -2970,7 +3176,8 @@ for t in (test_no_file_means_no_hold, test_lock_take_basics, test_hold_refuses_t
           test_judgment_jobs, test_design_verdict_loop, test_job_grammar,
           test_standing_limits_check, test_quota_cap_and_disk_floor, test_fable_cap_and_models,
           test_free_gb_without_a_config, test_set_limit_undo_on_error,
-          test_quota_reading_fails, test_set_limit, test_quiet_report, test_quiet_report_asks, test_quiet_report_fixes, test_sweep_report, test_sweep_epics):
+          test_quota_reading_fails, test_set_limit, test_quiet_report, test_quiet_report_asks, test_quiet_report_fixes, test_sweep_report, test_sweep_epics,
+          test_check_states, test_check_verdicts, test_check_owner_go_and_drop, test_check_budget_and_holds, test_check_report):
     t()
 
 if FAILURES:

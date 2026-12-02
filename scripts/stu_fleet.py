@@ -31,6 +31,15 @@
                                         relaunch a run the policy allows now; prints the new nonce
                                         (launch and relaunch refuse 13 while the previous nonce's
                                         supervisor tree has a live agent, or several carry it)
+  stu-fleet board check-start PROGRAM --run SLUG
+                                        a run in `check` -> `checking`; prints the nonce (refused 13
+                                        unless the policy says `check` now)
+  stu-fleet board checked PROGRAM --run SLUG --nonce N --return FILE
+                                        fold a verifier return into a `checking` run (refused 13 on
+                                        a wrong state or nonce); or
+  stu-fleet board checked PROGRAM --run SLUG --owner go|drop --line TEXT
+                                        the owner's word on a run not started (0 launches, stop
+                                        `check: ...`); go writes TEXT to the objective's rulings
   stu-fleet board set-cap PROGRAM --run SLUG --cap N
                                         rewrite only the objective's `Cycle cap:` header; refused 13
                                         with no such line or N below the cycles used; prints old and
@@ -795,7 +804,7 @@ def cmd_lock(sub, a):
 # ---- program file -----------------------------------------------------------------------
 
 SLUG_RE = r"[A-Za-z0-9][A-Za-z0-9._-]*"
-STATES = ("queued", "live", "settle", "relaunch", "owner", "done")
+STATES = ("queued", "live", "settle", "relaunch", "owner", "done", "check", "checking")
 NEXT_STATE = {"none": "done", "settle": "settle", "relaunch": "relaunch", "owner": "owner"}
 HEADER_KEYS = ("Owner", "Max live lanes", "Cycle budget", "Judgment jobs", "Stop at",
                "Settle mode", "Merge lock", "Quota cap", "Fable cap", "Models", "Disk floor")
@@ -1009,16 +1018,17 @@ def parse_program(text):
                 prog["header"][k] = (v, n)
         elif sec == SEC_RUNS:
             m = re.fullmatch(r"- (%s): (\S+) \| after: ([^|]+?) \| resources: ([^|]+?)"
-                             r"(?: \| lanes: (\d+))?" % SLUG_RE, ln)
+                             r"(?: \| lanes: (\d+))?(?: \| check: #([1-9][0-9]*))?" % SLUG_RE, ln)
             if not m:
                 block(n, "run line must be '- <slug>: <objective path> | after: <slug or none> "
-                         "| resources: <names> [| lanes: <n>]'")
+                         "| resources: <names> [| lanes: <n>] [| check: #<issue>]'")
                 continue
             after = [] if m.group(3).strip() == "none" else split_list(m.group(3))
             res = [] if m.group(4).strip() == "none" else split_list(m.group(4))
             prog["runs"].append({"slug": m.group(1), "objective": m.group(2), "after": after,
                                  "resources": res, "line": n,
-                                 "declared": int(m.group(5)) if m.group(5) else None})
+                                 "declared": int(m.group(5)) if m.group(5) else None,
+                                 "check": int(m.group(6)) if m.group(6) else None})
         elif sec == SEC_JUDGMENT:
             m = re.fullmatch(r"- (%s): (\S+) \| scope: (.+?) \| output: (\S+) \| feeds: (\S+)"
                              % SLUG_RE, ln)
@@ -1228,7 +1238,7 @@ def effective_board(prog):
     out = []
     for r in prog["runs"]:
         out.append(prog["board"].get(r["slug"]) or {
-            "slug": r["slug"], "state": "queued", "cycles": 0, "launches": 0, "from": 0,
+            "slug": r["slug"], "state": "check" if r.get("check") else "queued", "cycles": 0, "launches": 0, "from": 0,
             "closed": 0, "dry": 0, "nonce": "none", "agents": 0, "out": 0, "draft": "none",
             "written": [], "handoff": "none", "stop": "none"})
     return out
@@ -1500,7 +1510,8 @@ def limits(prog, board, fleet, readings=None):
     raw = h.get("Cycle budget")
     # a run whose objective a judgment job has yet to write has no cap to add; with nothing known
     # there is no default limit yet (the budget is never 0)
-    caps = sum(r["cap"] or 0 for r in prog["runs"])
+    unstarted = {b["slug"] for b in board if b["state"] == "done" and b["stop"].startswith("check:")}
+    caps = sum(r["cap"] or 0 for r in prog["runs"] if r["slug"] not in unstarted)
     limit = None if raw == "none" else int(raw) if raw else caps or None
     jraw = h.get("Judgment jobs", "none")
     jlimit = None if jraw == "none" else int(jraw)
@@ -1582,11 +1593,20 @@ def decide(prog, board, cap, lim):
         hold = fed_hold(r, jobmap) if b["state"] == "queued" else None
         if hold:
             out.append((slug,) + hold)
+        elif b["state"] == "check":
+            if standing_holds(lim):
+                out.append((slug, "wait", standing_holds(lim)[0]))
+            else:
+                out.append((slug, "check", "issue #%d" % r["check"]))
         elif b["state"] in ("queued", "relaunch"):
+            unstarted = [x for x in r["after"] if board[x]["state"] == "done"
+                         and board[x]["stop"].startswith("check:")]
             pending = [x for x in r["after"] if board[x]["state"] != "done"]
             clash = [(x, held[x]) for x in r["resources"] if x in held]
             word = "start" if b["state"] == "queued" else "relaunch"
-            if pending:
+            if unstarted:
+                out.append((slug, "owner", "after %s not started" % ",".join(unstarted)))
+            elif pending:
                 out.append((slug, "wait", "after %s" % ",".join(pending)))
             elif clash:
                 out.append((slug, "wait", "resource %s held by %s" % clash[0]))
@@ -1657,6 +1677,9 @@ def decide_jobs(prog, lim):
         else:
             out.append("%s job %s" % (st, slug))
     return out
+
+
+VERIFIER_MODEL = "sonnet"  # the run skill's routing table gives the verifier this model
 
 
 def decision_line(slug, word, text):
@@ -1917,6 +1940,85 @@ LIMIT_FLAGS = (("quota", "Quota cap", PCT_RE, "a whole percent like 88% or none"
                ("models", "Models", None, "'supervisor <m>; judgment <m>; fallback <m>'"))
 
 
+CHECK_VERDICTS = ("HOLDS", "STALE", "WRONG", "VACUOUS", "PARTIAL", "UNVERIFIED")
+NO_VERDICT = "no verdict in the verifier return"
+
+
+def parse_check_verdict(text):
+    """-> (verdict or None, one line). The first non-blank line must be `PREMISE <VERDICT>`
+    exactly (no bold, no preamble), no other line may start a verdict, and a WRONG must carry its
+    `load-bearing because:` line; anything else is no verdict."""
+    alt = "|".join(CHECK_VERDICTS)
+    lines = text.splitlines()
+    first = next((i for i, x in enumerate(lines) if x.strip()), None)
+    if first is None:
+        return None, ""
+    m = re.match(r"PREMISE (%s)\b(.*)" % alt, lines[first])
+    if not m or sum(1 for x in lines if re.match(r"\s*PREMISE (%s)\b" % alt, x)) != 1:
+        return None, ""
+    verdict = m.group(1)
+    if verdict == "WRONG" and not any(
+            re.search(r"load-bearing because:\s*\S", x) for x in lines):
+        return None, ""
+    rest = re.sub(r"^[\s\u2014\u2013:-]+", "", m.group(2)).strip()
+    if not rest:
+        rest = next((x.strip() for x in lines[first + 1:] if x.strip()), "")
+    return verdict, " ".join(rest.split()).replace("|", "/")[:200]
+
+
+def record_checked(a, run, b):
+    """board checked: a verifier's return, or the owner's go or drop on a run not started. -> an
+    exit code, or 0 with the board line changed in place."""
+    name = run["slug"]
+    if "owner" in a:
+        need(a, "line")
+        if "return" in a or "nonce" in a:
+            raise Fail(EXIT_USAGE, "--owner goes with --line only")
+        if a["owner"] not in ("go", "drop"):
+            raise Fail(EXIT_USAGE, "--owner is go or drop")
+        if b["launches"] != 0 or not b["stop"].startswith("check:") or b["state"] not in ("done", "owner"):
+            return refuse(EXIT_BOARD, "fleet-board: %s is %s with %d launches, stop %r; an owner "
+                                      "go or drop is only for a run not started" % (
+                                          name, b["state"], b["launches"], b["stop"]))
+        if a["owner"] == "drop":
+            b["state"] = "done"
+            return 0
+        words = " ".join(a["line"].split())
+        ruling = "%s %s (by: owner)\n" % (stamp()[:10], words)
+
+        def put(lines):
+            for i, ln in enumerate(lines):
+                if ln.strip().lower() == "## rulings already given":
+                    j = i + 1
+                    if j < len(lines) and not lines[j].strip():
+                        j += 1
+                    new = lines[:j] + [ruling]
+                    if j >= len(lines) or lines[j].startswith("#"):
+                        new.append("\n")
+                    return new + lines[j:], None
+            raise ObjectiveRefusal("fleet-board: %s has no '## Rulings already given' section; "
+                                   "nothing written" % name)
+        bad, _ = rewrite_objective(run["objective"], put)
+        if bad:
+            return refuse(EXIT_BOARD, bad)
+        b["state"], b["stop"], b["nonce"] = "queued", "none", "none"
+        return 0
+    need(a, "return", "nonce")
+    if b["state"] != "checking" or b["nonce"] != a["nonce"]:
+        return refuse(EXIT_BOARD, "fleet-board: %s is %s with nonce %s; this return is late or "
+                                  "not for this check" % (name, b["state"], b["nonce"]))
+    verdict, line = parse_check_verdict(read_text(a["return"], "verifier return"))
+    b["nonce"] = "none"
+    if verdict in ("HOLDS", "PARTIAL"):
+        b["state"], b["stop"] = "queued", "none"
+    elif verdict in ("STALE", "WRONG"):
+        b["state"], b["stop"] = "done", "check: %s %s" % (verdict, line or "no reason given")
+    else:
+        b["state"] = "owner"
+        b["stop"] = "check: %s" % (line or verdict or NO_VERDICT) if verdict else "check: " + NO_VERDICT
+    return 0
+
+
 def board_set_limit(a):
     """board set-limit: rewrite (or add) each standing-limit header named, under the program lock,
     re-running the program check on the result (refused 1, file unchanged, if it fails)."""
@@ -2001,7 +2103,8 @@ def cmd_board(sub, a):
                 why = {"live": "never two supervisors on one unit list",
                        "done": "a done run is not launched again",
                        "relaunch": "a relaunch goes through board relaunch",
-                       "settle": "requeue it first", "owner": "requeue it first"}[b["state"]]
+                       "settle": "requeue it first", "owner": "requeue it first",
+                       "check": "its check has not run", "checking": "its check is running"}[b["state"]]
                 return refuse(EXIT_BOARD, "fleet-board: %s is %s, not queued; %s" % (
                     run["slug"], b["state"], why))
             held = fed_hold(run, {j["slug"]: j for j in effective_jobs(prog)})
@@ -2030,6 +2133,23 @@ def cmd_board(sub, a):
             if bad:
                 return refuse(EXIT_BOARD, bad)
             nonce = begin_launch(run, b)
+        elif sub == "check-start":
+            if b["state"] != "check":
+                return refuse(EXIT_BOARD, "fleet-board: %s is %s, not check" % (run["slug"], b["state"]))
+            decided, _ = decide(prog, {x["slug"]: x for x in board}, lane_cap(prog), limits(
+                prog, board, prog["fleet"], take_readings(prog, a["program"])))
+            slug, word, text = [d for d in decided if d[0] == run["slug"]][0]
+            if word != "check":
+                return refuse(EXIT_BOARD, "fleet-board: policy says %s for %s now, not check" % (
+                    decision_line(slug, word, text), run["slug"]))
+            b["state"] = "checking"
+            b["nonce"] = nonce = new_nonce()
+        elif sub == "checked":
+            rc = record_checked(a, run, b)
+            if rc:
+                return rc
+        elif sub == "idle" and b["state"] == "checking":
+            b["state"], b["nonce"] = "check", "none"
         elif sub == "idle":
             if b["state"] != "live":
                 return refuse(EXIT_BOARD, "fleet-board: %s is %s, not live; nothing is idle" % (
@@ -2753,7 +2873,8 @@ def cmd_next(sub, a):
     decided, shown_live = decide(prog, {b["slug"]: b for b in board}, cap, lim)
     lines += [decision_line(*d) + (
         model_suffix(lim, "supervisor") if d[1] in ("start", "relaunch") else
-        model_suffix(lim, "judgment") if d[1] == "settle" else "") for d in decided]
+        model_suffix(lim, "judgment") if d[1] == "settle" else
+        " | model: %s" % VERIFIER_MODEL if d[1] == "check" else "") for d in decided]
     lines += decide_jobs(prog, lim)
     lines += ["owner fleet \u2014 %s" % h for h in standing_holds(lim)]
     lines.append("hold: set \u2014 %s" % hold["reason"] if hold else "hold: clear")
@@ -3244,7 +3365,7 @@ def scoreboard_facts(path):
     return facts
 
 
-def run_items(slug, facts, state):
+def run_items(slug, facts, state, stop="none"):
     """-> [(key, kind, unit id or slug)] a run has reached: landed (`Merged:`), ready (`Readied:`
     less `Merged:`), finished another way (any other `Closed:` unit the owner did not drop), done."""
     out = []
@@ -3256,9 +3377,18 @@ def run_items(slug, facts, state):
     for uid in facts["closed"]:
         if uid not in facts["dropped"] and uid not in facts["merged"] and uid not in facts["readied"]:
             out.append(("finished:%s:%s" % (slug, uid), "finished", uid))
-    if state == "done":
+    if state == "done" and stop.startswith("check:"):
+        out.append(("notstarted:%s" % slug, "notstarted", slug))  # never started: not `Done:`
+    elif state == "done":
         out.append(("done:%s" % slug, "done", slug))
     return out
+
+
+def not_started_text(run, stop):
+    """The report sentence for a run whose check kept it from starting."""
+    line = re.sub(r"^check: (?:(?:STALE|WRONG) )?", "", stop).strip().rstrip(".")
+    return "Not started: %s (%s); say go to start it." % (
+        "#%d" % run["check"] if run.get("check") else run["slug"], line)
 
 
 def brief_asks_text(run, b, d):
@@ -3268,7 +3398,8 @@ def brief_asks_text(run, b, d):
 
 OWNER_TITLES = ((r"needs \d+ lanes, cap \d+$", "%(slug)s needs more lanes than the cap allows"),
                 (r"fed by .+, objective missing or invalid", "Objective missing or invalid for %(slug)s"),
-                (r"loop guard", "%(slug)s stopped: two launches closed no unit"))
+                (r"loop guard", "%(slug)s stopped: two launches closed no unit"),
+                (r"after .+ not started$", "%(slug)s waits on a run that was not started"))
 LIMIT_REASON = r"(?:cycle budget spent \d+/\d+|stop at \S+ passed)$"
 JOB_LIMIT_REASON = r"(?:usage limit.*|judgment jobs spent \S+|stop at \S+ passed)$"
 
@@ -3302,6 +3433,10 @@ def derive_asks(prog, board, lim, hold_briefs):
                 groups[key]["runs"].append(slug)
                 continue
             title = next((t % {"slug": slug} for pat, t in OWNER_TITLES if re.match(pat, text)), None)
+            if text.startswith("check:"):
+                rr = [x for x in prog["runs"] if x["slug"] == slug][0]
+                title = "%s %s" % ("#%d" % rr["check"] if rr.get("check") else slug,
+                                   text[len("check:"):].strip())
             asks.append({"key": "owner:%s#%d" % (slug, b["launches"]),
                          "title": title or raw, "lines": [text] if title else []})
     for g in groups.values():
@@ -3431,8 +3566,9 @@ def cmd_report(sub, a):
             b = [x for x in board if x["slug"] == r["slug"]][0]
             if facts is None and b["state"] != "done":
                 continue
-            keys = [k for k, _, _ in run_items(r["slug"], facts or {
-                "merged": [], "readied": [], "closed": [], "dropped": []}, b["state"])]
+            keys = [k for k, kind, _ in run_items(r["slug"], facts or {
+                "merged": [], "readied": [], "closed": [], "dropped": []}, b["state"], b["stop"])
+                if kind != "notstarted"]  # a not-started run is news the first report must carry
             seeded = seeded or bool(keys)
             confirmed.update(keys)
             doc["runs"].append(r["slug"])
@@ -3446,10 +3582,11 @@ def cmd_report(sub, a):
             facts = scoreboard_facts(r["objective"])
             b = [x for x in board if x["slug"] == r["slug"]][0]
             for key, kind, uid in run_items(r["slug"], facts or {
-                    "merged": [], "readied": [], "closed": [], "dropped": [], "names": {}}, b["state"]):
+                    "merged": [], "readied": [], "closed": [], "dropped": [], "names": {}}, b["state"], b["stop"]):
                 if key not in confirmed:
                     name = uid if kind == "done" else (facts or {}).get("names", {}).get(uid, uid)
-                    items.append((kind, key, name if kind == "done" else "%s (%s)" % (name, r["slug"])))
+                    items.append((kind, key, not_started_text(r, b["stop"]) if kind == "notstarted" else
+                                  name if kind == "done" else "%s (%s)" % (name, r["slug"])))
         now_true = limit_phrases(prog, lim, hold, program)
         doc["limits"] = [k for k in doc["limits"] if k in {k2 for k2, _ in now_true}]
         notices = new_notices(lim, prog["fleet"]["notices"])
@@ -3486,6 +3623,7 @@ def cmd_report(sub, a):
         done = [t for k, _, t in items if k == "done"]
         if done:
             lines.append("Done: %s." % ", ".join(done))
+        lines += [t for k, _, t in items if k == "notstarted"]
         if phrases:
             lines.append("Limits: %s." % ". ".join(t for _, t in phrases))
         listed = {}
@@ -3566,7 +3704,7 @@ def report_seed(program, run, state):
         if facts is None:
             return
         doc["confirmed"] = sorted(set(doc["confirmed"]) | {k for k, _, _ in run_items(
-            run["slug"], facts, state)})
+            run["slug"], facts, state)})  # state is never done here: a launch is of a queued run
         doc["runs"].append(run["slug"])
         report_save(program, doc)
     except (Fail, OSError, TypeError, ValueError, KeyError, AttributeError):
@@ -3650,6 +3788,8 @@ PROGRAM_SPEC = {
     ("board", "requeue"): (("run", "job"), ()),
     ("board", "idle"): (("run", "job"), ()),
     ("board", "relaunch"): (("run",), ()),
+    ("board", "check-start"): (("run",), ()),
+    ("board", "checked"): (("run", "return", "nonce", "owner", "line"), ()),
     ("board", "judgment"): (("job",), ()),
     ("board", "judged"): (("job", "return"), ()),
     ("board", "verdict"): (("job", "line"), ("done",)),
@@ -3669,7 +3809,7 @@ PROGRAM_SPEC = {
     ("ask", "close"): (("id",), ()),
 }
 USAGE = ("usage: stu-fleet hold set|clear|status | lock take|release|status|arm|merge-at [flags] | "
-         "program check P | board show|launch|record|requeue|idle|relaunch|judgment|judged|verdict|draft|settled|set-cap|set-budget|set-limit P [flags] | spend P | actuals P | next P | "
+         "program check P | board show|launch|record|requeue|idle|relaunch|check-start|checked|judgment|judged|verdict|draft|settled|set-cap|set-budget|set-limit P [flags] | spend P | actuals P | next P | "
          "brief P | answer P --line TEXT | report P [--open] [--hold-briefs] [--sent ID] | sweep P | "
          "ask add P --key K [--title T] --file F | ask close P --id Q<n>")
 
