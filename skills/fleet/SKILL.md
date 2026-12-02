@@ -31,6 +31,18 @@ The seven operations:
 
 ## 1. Startup
 
+**Plain words instead of a path.** When the owner gives words (issue numbers, limits) and not a
+program path, extract the issue numbers and any limits, then run
+`stu-fleet program new --issues 123,124 [--name NAME] [--quota N%|none] [--fable N%|none]
+[--models LINE] [--disk NG|none]` (the limit flags take what `board set-limit` takes; the
+`Quota cap:`, `Disk floor:` and `Models:` defaults it writes are marked as defaults in its
+output). Never guess an issue number: text you cannot turn into numbers is one question to the
+owner before anything runs. A nonzero exit writes nothing: show its lines verbatim and stop. On
+exit 0 the **first reply** is its output: the program path, one line per issue with its title
+(`checking`, or why it got no run) and the limits in force with defaults marked. Then continue at
+step 1 below with the program path it printed. One run per issue; the issue text is never copied
+into an objective.
+
 1. Run `stu-fleet program check <program path>`. Exit 0 is required. Anything else: stop and
    show its `BLOCKED` lines verbatim. An unreadable path is a stop too.
 2. Compare the program's `Merge lock:` line (absent means `on`) with `MERGE_LOCK` from
@@ -87,6 +99,25 @@ live agent: stop it (operation 5) and retry.
   unit list: `board idle` comes only after the stop. A refusal (13) goes to the owner as printed.
   The run skill's repair message, single restart and 6-hour re-arm bound are for orchestrators
   and do not apply to supervisors.
+- `check <slug> — issue #<n> | model: sonnet`: a run whose Runs line carries `check: #<n>` and
+  has not been checked. Run `stu-fleet board check-start <program path> --run <slug>` (it moves
+  the run to `checking` and prints a nonce as its last line; a refusal (13) goes to the owner as
+  printed). Dispatch one `stu:verifier` (operation 2) per claimed run, all in one message, on the
+  model the line names, carrying the repo row, the base branch, the issue number and the claim
+  "issue #<n>'s described problem exists on the base branch today". Keep the agent id and the
+  nonce. When it returns, save its return **byte for byte** (your file-writing tool, never a shell echo) under the return
+  directory (never retype it), then run
+  `stu-fleet board checked <program path> --run <slug> --nonce <nonce> --return <file>`. The
+  script reads the verdict: `HOLDS` or `PARTIAL` queues the run, so `next` prints its `start`;
+  `STALE` or `WRONG` leaves it not started, which `report` says once as `Not started:`;
+  `VACUOUS`, `UNVERIFIED` or no verdict goes to the owner as one numbered ask. A refusal (13)
+  means a late or duplicate return: nothing changed, tell the owner as printed. A `checking` run
+  whose verifier you no longer hold (you took over) goes back with
+  `stu-fleet board idle <program path> --run <slug>`. Checks never wait on each other, and the
+  verifier's words are never written into an objective. The owner's answer to a held issue:
+  `stu-fleet board checked <program path> --run <slug> --owner go|drop --line "<their words
+  verbatim>"` (refused, 13, unless the run never launched and stopped at a check); you never
+  write the objective.
 - `start <slug> | model: <m>`, `relaunch <slug> — <stop> | model: <m>` and `judge <slug> | model:
   <m>`: when the program has a `Models:` header, `next` ends these lines with the model. Pass
   exactly that value as the `model` of the launch or dispatch (`inherit` means pass none). At the
@@ -279,6 +310,9 @@ live agent: stop it (operation 5) and retry.
 - `owner <slug> — <stop>` from the board: a stop that goes straight to the owner (conditions 4,
   7, 8, 9 and 11 of the run skill, or a wait on a merge, tag or approval). Send it to the owner
   as it is. Never relaunch it and never settle around it.
+  The exception is `owner <slug> — check: ...`: that run has not started, and `board requeue` and
+  `board launch` refuse it (13). It leaves only by the owner's word, through
+  `stu-fleet board checked <program path> --run <slug> --owner go|drop --line <their words>`.
 - `relaunch <slug> — <stop>`: an instruction. Run
   `stu-fleet board relaunch <program path> --run <slug>`; it re-checks the limits under its lock,
   writes `Run state: fleet-relaunch <date>` into the objective (you never write the objective),

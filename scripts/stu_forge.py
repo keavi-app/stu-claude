@@ -200,6 +200,31 @@ def v_pr_info(a):
             "UPDATED " + updated]
 
 
+def v_issue_info(a):
+    """What the fleet's plain-words launch needs of one issue: open or closed, whether the number
+    is really a pull request, and the title (one line)."""
+    _need(a, "slug")
+    _need(a, "issue")
+    if not re.fullmatch(r"[0-9]+", a["issue"]):
+        raise Fail("usage", "--issue must be a number")
+    out = _gh_ok(["api", "repos/%s/issues/%s" % (a["slug"], a["issue"])])
+    try:
+        doc = json.loads(out)
+    except ValueError as e:
+        raise Fail("forge", "unparseable issue read: %s" % e)
+    if not isinstance(doc, dict):
+        raise Fail("forge", "unexpected issue shape")
+    state = str(doc.get("state") or "").lower()
+    if state not in ("open", "closed"):
+        raise Fail("forge", "unknown issue state %r" % doc.get("state"))
+    title = _clean(doc.get("title") or "")
+    if not title:
+        raise Fail("forge", "issue has no title")
+    return ["STATE " + state,
+            "PULL " + ("yes" if "pull_request" in doc else "no"),
+            "TITLE " + title]
+
+
 RUN_ID = re.compile(r"/actions/runs/([0-9]+)")
 
 
@@ -938,6 +963,7 @@ def v_epic_close(a):
 VERBS = {
     "pr-state": (v_pr_state, ("slug", "pr"), (), True),
     "pr-info": (v_pr_info, ("slug", "pr"), (), True),
+    "issue-info": (v_issue_info, ("slug", "issue"), (), True),
     "epics": (v_epics, ("slug", "label", "issue"), (), True),
     "unfiled": (v_unfiled, ("slug", "since", "label", "project"), (), True),
     "epic-close": (v_epic_close, ("slug", "issue", "body", "reason"), (), True),

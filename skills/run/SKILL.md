@@ -917,6 +917,11 @@ Every verdict needs a branch — one you have no rule for resolves toward contin
 A fresh run's cycle 1 inherits no handoff, so it has no claim and no check. A resume's cycle 1
 does, and is checked like any other.
 
+An objective that was written for you and has never run (no handoff for its slug, `Cycles used:
+0/<cap>`) is a fresh run too: its unit list already exists, so you start at step 4 and dispatch
+cycle 1 with `HANDOFF: NONE`. A fleet's `program new` writes such objectives, after its own
+`stu:verifier` check of each issue.
+
 ### Stamp every orchestrator dispatch with `SUPERVISED:`
 
 An orchestrator you dispatched must not re-run the premise check; one dispatched by anything else

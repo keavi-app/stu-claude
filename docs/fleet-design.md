@@ -90,7 +90,7 @@ Models: supervisor <m>; judgment <m>; fallback <m>   (optional; m: opus | sonnet
 Disk floor: <n>G | none       (optional; free space on the run home's volume)
 
 ## Runs
-- <slug>: <objective path> | after: <slug or none> | resources: <names> [| lanes: <n>]
+- <slug>: <objective path> | after: <slug or none> | resources: <names> [| lanes: <n>] [| check: #<n>]
 
 ## Judgment work
 - <slug>: <groom | audit | design> | scope: <one line> | output: <path> | feeds: <run slug or none>
@@ -472,6 +472,29 @@ unfiled` finds open issues from the last 7 days with no parent epic (epics are e
 or, with `issue_project`, not on the board; the report carries one item, `Unfiled issues: <n> (#a, #b,
 #c +k more)`, said again only when the set gains an issue, never `push: yes`. Stu files and moves
 nothing itself. Design: `docs/superpowers/specs/2026-12-02-fleet-epic-cleanup-design.md`.
+
+## Starting from plain words, with a check (0.2.30)
+
+`stu-fleet program new --issues N,N [limit flags]` reads each issue from the home row's repository
+(`stu-forge issue-info`), writes `RUN_HOME/runs/<name>/program.md` and one objective per issue
+(`Mode: plain`, one unit, cap 4, nothing from the issue body), and prints the first reply. Every file
+is created exclusively; a closed issue, a pull request, a missing issue or one already in another run
+gets no run and a line under `## Excluded`. An existing objective frees its issue only when its run
+stopped with a DONE line or never started; any other state, or a board row not done, keeps it claimed.
+The program carries a `Merge lock:` line matching the config's `merge_lock`. Unstated limits get
+defaults, marked as such.
+
+A Runs line may carry `| check: #<n>`. That run starts in board state `check`, not `queued`. `next`
+prints `check <slug> — issue #<n> | model: sonnet` (a fixed constant, the verifier's routing model);
+`board check-start` moves it to `checking` with a nonce; the coordinator dispatches a `stu:verifier`
+and `board checked --return --nonce` reads the verdict. `HOLDS` and `PARTIAL` queue the run. `STALE`
+and `WRONG` end it `done` with stop `check: ...`, reported once as `Not started:` and never under
+`Done:`. `VACUOUS`, `UNVERIFIED` or no verdict is a numbered ask. `board checked --owner go|drop`
+overrides, only for a run with no launches and a `check:` stop; `go` writes the owner's words to the
+objective's rulings through the script. A run that never started does not release its `after:`
+dependents (they go to the owner) and its cap does not count in a sum-of-caps budget. A drop sets the stop to
+`check: dropped by you` and is reported once, with no offer to start it. `requeue` refuses a run stopped at its check; use `checked --owner`. A check obeys `Stop at:` and the cycle budget like any dispatch. Checks never wait on each other, and verifier text is never
+written into an objective.
 
 ## Merge hold and lock
 
