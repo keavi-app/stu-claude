@@ -25,6 +25,9 @@ What it does, in one pass:
      worktrees it has kept for over 7 days.
   3. Below the program's disk floor, runs the project's cleanup command (once per 30 minutes).
   4. Counts each failure it hits; the same one on three sweeps in a row is reported.
+  5. When the project sets `epic_label`: closes finished issue epics (every sub-issue closed, quiet
+     for 6 hours, no `keep-open` label; a comment first, at most 10 a sweep) and counts open issues
+     of the last 7 days that have no parent epic or are not on the project board (`issue_project`).
 
 Everything here fails closed: a check that cannot run is a refusal to remove, never a pass.
 Standard library only.
@@ -46,6 +49,9 @@ CLEANUP_GAP = 30 * 60
 CLEANUP_TIMEOUT = 600
 LEDGER_STEP = 100
 FAIL_STREAK = 3
+EPIC_CLOSE_MAX = 10
+UNFILED_SECONDS = 7 * 86400
+CLOSED_SHOWN_SECONDS = 86400
 INTERVAL_SECONDS = 3600
 IN_PROGRESS = ("rebase-merge", "rebase-apply", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD",
                "BISECT_LOG")
@@ -61,7 +67,8 @@ class ForgeError(Exception):
 def empty_state():
     return {"version": 1, "finished": 0, "stuck": [], "stuck_gen": 0, "ledger": 0, "ledger_bucket": 0,
             "ledger_gen": 0, "kept": {}, "kept_count": 0, "kept_gen": 0, "errors": {},
-            "cleanup_last": 0}
+            "cleanup_last": 0, "epics_closed": [], "epics_closed_gen": 0, "unfiled": [],
+            "unfiled_gen": 0}
 
 
 def load_state(path):
@@ -393,7 +400,13 @@ class Ctx:
       floor: the program's disk floor in G or None.   free_fn() -> free G.
       cleanup_cmd: shell command or "".      cleanup_dir: its cwd (RUN_HOME: the main checkout is
         read-only while agents run, so the command must use absolute paths or find the project itself).   cleanup_timeout seconds.
-      log(text): appends one line to the sweep log."""
+      log(text): appends one line to the sweep log.
+      epic_label: the label the project's epics carry ("" = no epic work, no forge call at all).
+      issue_project: the project board new issues belong on ("" = no board test).   slug: the home repo.
+      epics_fn() -> [{"number","updated","subs","closed","last_closed","keep","sub_numbers"}] (epoch
+        stamps; last_closed None when no sub-issue is closed) or raises ForgeError.
+      unfiled_fn(since) -> [{"number","created","parent","on_project","epic"}] or raises ForgeError.
+      epic_close_fn(number, body) comments, then closes as completed; raises ForgeError."""
 
     def __init__(self, **kw):
         self.now = time.time()
@@ -409,6 +422,12 @@ class Ctx:
         self.cleanup_dir = None
         self.cleanup_timeout = CLEANUP_TIMEOUT
         self.log_fn = None
+        self.epic_label = ""
+        self.issue_project = ""
+        self.slug = ""
+        self.epics_fn = None
+        self.unfiled_fn = None
+        self.epic_close_fn = None
         self.budget = BUDGET_SECONDS
         extra = kw.pop("disposable", ())
         for k, v in kw.items():
@@ -537,6 +556,78 @@ def run_cleanup(ctx, st):
         ctx.error("cleanup command failed")
 
 
+def epic_comment(nums):
+    shown = ", ".join("#%d" % n for n in nums[:20])
+    if len(nums) > 20:
+        shown += ", and %d more" % (len(nums) - 20)
+    return "Closed by the fleet sweep: all %d sub-issues are closed: %s." % (len(nums), shown)
+
+
+def epic_closable(ctx, e):
+    """True only when the epic has sub-issues, every one is closed, nothing moved on it or them for
+    6 hours, and it is not marked to stay open."""
+    if e["keep"] or e["subs"] <= 0 or e["closed"] != e["subs"]:
+        return False
+    if len(e["sub_numbers"]) != e["subs"]:
+        return False
+    newest = max(e["updated"], e["last_closed"] or 0)
+    return ctx.now - newest >= IDLE_SECONDS
+
+
+def close_epics(ctx, st):
+    """Close finished epics, silently, at most EPIC_CLOSE_MAX a sweep. A comment that fails means no
+    close; either failure counts toward the failure streak."""
+    if not ctx.epic_label or not ctx.slug or ctx.epics_fn is None or ctx.epic_close_fn is None:
+        return []
+    try:
+        epics = ctx.epics_fn()
+    except ForgeError as e:
+        ctx.error("forge: %s" % e)
+        return []
+    closed = []
+    for e in sorted(epics, key=lambda x: x["number"]):
+        if len(closed) >= EPIC_CLOSE_MAX or ctx.out_of_time():
+            break
+        if not epic_closable(ctx, e):
+            continue
+        try:
+            ctx.epic_close_fn(e["number"], epic_comment(sorted(e["sub_numbers"])))
+        except ForgeError as err:
+            ctx.error("forge: epic close failed (%s)" % err)
+            ctx.log("epic #%d not closed: %s" % (e["number"], err))
+            continue
+        closed.append(e["number"])
+        ctx.log("closed epic #%d (%d sub-issues, all closed)" % (e["number"], e["subs"]))
+    keep = [x for x in st["epics_closed"] if isinstance(x, list) and len(x) == 2 and
+            ctx.now - x[1] <= CLOSED_SHOWN_SECONDS]
+    if closed:
+        st["epics_closed_gen"] += 1
+    st["epics_closed"] = keep + [[n, ctx.now] for n in closed]
+    return closed
+
+
+def find_unfiled(ctx, st):
+    """Open issues from the last 7 days with no parent epic (epics are exempt from that test) or, with
+    an `issue_project`, not on that board. A failed read leaves the last answer alone."""
+    if not ctx.epic_label or not ctx.slug or ctx.unfiled_fn is None:
+        return
+    try:
+        issues = ctx.unfiled_fn(ctx.now - UNFILED_SECONDS)
+    except ForgeError as e:
+        ctx.error("forge: %s" % e)
+        return
+    found = set()
+    for i in issues:
+        if ctx.now - i["created"] > UNFILED_SECONDS:
+            continue
+        if (not i["parent"] and not i["epic"]) or (ctx.issue_project and not i["on_project"]):
+            found.add(i["number"])
+    found = sorted(found)
+    if any(n not in st["unfiled"] for n in found):
+        st["unfiled_gen"] += 1
+    st["unfiled"] = found
+
+
 def count_ledger(ctx):
     if not ctx.ledger_dir:
         return None
@@ -618,11 +709,16 @@ def sweep(ctx, st):
         st["ledger_bucket"], st["ledger"] = bucket, n
     # 4. disk
     run_cleanup(ctx, st)
-    # 5. failures
+    # 5. issue epics: close the finished ones, count the unfiled
+    epics_closed = close_epics(ctx, st)
+    find_unfiled(ctx, st)
+    # 6. failures
     st["errors"] = {e: st["errors"].get(e, 0) + 1 for e in ctx.errors}
     st["finished"] = ctx.now
     lines = ["sweep: removed %d, skipped %d, kept %d, stuck PRs %d, ledger inbox %s, errors %d" % (
         len(removed), skipped, n_kept, len(st["stuck"]), "?" if n is None else n, len(ctx.errors))]
+    if ctx.epic_label:
+        lines[0] += ", epics closed %d, unfiled %d" % (len(epics_closed), len(st["unfiled"]))
     return st, lines
 
 
@@ -650,6 +746,17 @@ def findings(st):
         out.append(("sweep-kept:%d" % st["kept_gen"],
                     "Worktrees kept: %d (%d with unpushed or uncommitted work, %d PR closed unmerged%s)" % (
                         st["kept_count"], a, b, ", %d with no merged PR of its own" % c if c else "")))
+    recent = [x[0] for x in st["epics_closed"] if isinstance(x, list) and len(x) == 2 and
+              st["finished"] - x[1] <= CLOSED_SHOWN_SECONDS]
+    if recent:
+        out.append(("sweep-epics:%d" % st["epics_closed_gen"],
+                    "Epics closed: %s" % ", ".join("#%d" % n for n in sorted(recent))))
+    if st["unfiled"]:
+        nums = st["unfiled"]
+        shown = ", ".join("#%d" % n for n in nums[:3])
+        if len(nums) > 3:
+            shown += " +%d more" % (len(nums) - 3)
+        out.append(("sweep-unfiled:%d" % st["unfiled_gen"], "Unfiled issues: %d (%s)" % (len(nums), shown)))
     bad = sorted(e for e, k in st["errors"].items() if k >= FAIL_STREAK)
     if bad:
         out.append(("sweep-failing:" + hashlib.sha1(bad[0].encode("utf-8")).hexdigest()[:8],

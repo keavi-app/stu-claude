@@ -553,12 +553,89 @@ def test_misc():
     check("gh_host_absent_keeps_process_env", envs, ["GH_HOST=h.test GH_REPO=-"])
 
 
+def gql(data):
+    return {"rc": 0, "json": {"data": data}}
+
+
+def epic_node(n, subs, updated="2026-01-02T00:00:00Z", total=None, labels=(), more=False, cursor=None):
+    return {"id": "ID%d" % n, "number": n, "updatedAt": updated,
+            "labels": {"nodes": [{"name": l} for l in labels]},
+            "subIssuesSummary": {"total": len(subs) if total is None else total, "completed": 0},
+            "subIssues": {"pageInfo": {"hasNextPage": more, "endCursor": cursor},
+                          "nodes": [{"number": k, "state": st_, "closedAt": at} for k, st_, at in subs]}}
+
+
+def epics_page(nodes, more=False, cursor=None):
+    return gql({"repository": {"issues": {"pageInfo": {"hasNextPage": more, "endCursor": cursor}, "nodes": nodes}}})
+
+
+def test_epics():
+    args = ["epics", "--slug", S, "--label", "epic"]
+    closed = [(2, "CLOSED", "2026-01-01T00:00:00Z"), (3, "CLOSED", "2026-01-02T00:00:00Z")]
+    rc, lines, calls, _ = forge(args, {"api graphql": epics_page([
+        epic_node(10, closed), epic_node(11, []), epic_node(12, closed[:1] + [(4, "OPEN", None)], labels=["keep-open"])])})
+    check("epics lines", (rc, lines), (0, [
+        "EPIC 10 2026-01-02T00:00:00Z 2 2 2026-01-02T00:00:00Z no 2,3",
+        "EPIC 11 2026-01-02T00:00:00Z 0 0 - no -",
+        "EPIC 12 2026-01-02T00:00:00Z 2 1 2026-01-01T00:00:00Z yes 2,4", "OK"]))
+    check("epics asks for the sub-issue feature", any("sub_issues" in c for c in calls), True)
+    rc, lines, _, _ = forge(args, {"api graphql": [
+        epics_page([epic_node(10, closed)], True, "C1"), epics_page([epic_node(13, closed)])]})
+    check("epics paginates", (rc, [l.split()[1] for l in lines[:-1]]), (0, ["10", "13"]))
+    rc, lines, _, _ = forge(args, {"api graphql": [
+        epics_page([epic_node(10, closed[:1], total=2, more=True, cursor="S1")]),
+        gql({"node": {"subIssues": {"pageInfo": {"hasNextPage": False, "endCursor": None},
+                                    "nodes": [{"number": 3, "state": "CLOSED", "closedAt": "2026-01-02T00:00:00Z"}]}}})]})
+    check("a long sub-issue list is read to the end", (rc, lines[:1]), (0, ["EPIC 10 2026-01-02T00:00:00Z 2 2 2026-01-02T00:00:00Z no 2,3"]))
+    rc, lines, _, _ = forge(args, {"api graphql": epics_page([epic_node(10, closed, total=5)])})
+    check("a summary that disagrees with the sub-issues is partial and prints no result", (rc, lines[0].startswith("ERROR partial"), len(lines)), (3, True, 1))
+    rc, lines, _, _ = forge(args, {"api graphql": [epics_page([epic_node(10, closed)], True, "C1"), {"rc": 1, "stderr": "boom"}]})
+    check("a failure on a later page prints no result lines", (rc, len(lines), errcls(lines)), (3, 1, "forge"))
+    rc, lines, _, _ = forge(args, {"api graphql": {"rc": 0, "json": {"errors": [{"message": "x"}], "data": None}}})
+    check("GraphQL errors are an error", (rc, errcls(lines)), (3, "forge"))
+
+
+def issue_node(n, created, parent=None, labels=(), items=()):
+    return {"number": n, "createdAt": created, "parent": {"number": parent} if parent else None,
+            "labels": {"pageInfo": {"hasNextPage": False}, "nodes": [{"name": l} for l in labels]},
+            "projectItems": {"pageInfo": {"hasNextPage": False},
+                             "nodes": [{"project": {"title": t, "number": 1}} for t in items]}}
+
+
+def test_unfiled():
+    args = ["unfiled", "--slug", S, "--label", "epic", "--since", "2026-01-01T00:00:00Z"]
+    page = epics_page([issue_node(9, "2026-01-05T00:00:00Z", parent=3, items=["Board"]),
+                       issue_node(8, "2026-01-04T00:00:00Z", labels=["epic"]),
+                       issue_node(7, "2025-12-30T00:00:00Z")])
+    rc, lines, _, _ = forge(args + ["--project", "Board"], {"api graphql": page})
+    check("unfiled reads until older issues begin", (rc, lines), (0, [
+        "ISSUE 9 2026-01-05T00:00:00Z yes yes no", "ISSUE 8 2026-01-04T00:00:00Z no no yes", "OK"]))
+    rc, lines, _, _ = forge(args, {"api graphql": page})
+    check("no project given: the board is not tested", lines[0], "ISSUE 9 2026-01-05T00:00:00Z yes - no")
+    rc, lines, _, _ = forge(args, {"api graphql": [epics_page([issue_node(9, "2026-01-05T00:00:00Z")], True, "C"),
+                                                   epics_page([issue_node(8, "2026-01-04T00:00:00Z")])]})
+    check("unfiled paginates", [l.split()[1] for l in lines[:-1]], ["9", "8"])
+    rc, lines, _, _ = forge(args, {"api graphql": {"rc": 1, "stderr": "HTTP 401 Bad credentials"}})
+    check("unfiled auth failure", (rc, errcls(lines)), (3, "auth"))
+
+
+def test_epic_close():
+    args = ["epic-close", "--slug", S, "--issue", "10", "--body", "Closed by the sweep."]
+    rc, lines, calls, _ = forge(args, {"issue comment 10": {"rc": 0, "stdout": ""}, "issue close 10": {"rc": 0, "stdout": ""}})
+    check("comment first, then close as completed", (rc, lines, [c.split()[1] for c in calls], "--reason completed" in calls[1]),
+          (0, ["CLOSED 10", "OK"], ["comment", "close"], True))
+    rc, lines, calls, _ = forge(args, {"issue comment 10": {"rc": 1, "stderr": "boom"}, "issue close 10": {"rc": 0, "stdout": ""}})
+    check("a failed comment means no close call", (rc, errcls(lines), [c.split()[1] for c in calls]), (3, "forge", ["comment"]))
+    rc, lines, calls, _ = forge(["epic-close", "--slug", S, "--issue", "x", "--body", "b"])
+    check("a non-numeric issue is a usage error", (rc, errcls(lines), calls), (3, "usage", []))
+
+
 USAGE = {
     "pr-state": [], "pr-info": [], "checks": [], "required-checks": [], "mergeable": [], "repo-settings": [],
     "merge-at": [], "arm": [], "disarm": [], "claim-state": [], "workflow-runs": [], "run-head": [],
     "run-jobs": [], "rerun-failed": [], "push-if-base-equals": [], "landed": [], "tag-for": [],
     "next-version": [], "tag-create": [], "gate-preflight": [], "default-branch": [],
-    "visibility": [], "changed-files": [],
+    "visibility": [], "changed-files": [], "epics": [], "unfiled": [], "epic-close": [],
 }
 
 
@@ -580,7 +657,7 @@ def test_terminal_lines():
 
 for t in (test_pr_state, test_pr_info, test_checks, test_required, test_mergeable_and_settings, test_merge_arm,
           test_disarm_claim, test_runs, test_push, test_landed, test_tags, test_preflight, test_misc,
-          test_terminal_lines):
+          test_terminal_lines, test_epics, test_unfiled, test_epic_close):
     t()
 
 if FAILURES:

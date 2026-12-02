@@ -448,6 +448,23 @@ project itself) at most every 30 minutes with a timeout; `cleanup_disposable`
 adds names to the ignored directories a removal may delete. State is `<program>.sweep.json`, the log is
 `<program>.sweep.log`. The full design is `docs/superpowers/specs/2026-12-01-fleet-wave-cleanup-design.md`.
 
+### Issue epics (0.2.29)
+
+Off unless the Stu config sets `epic_label` (family-only; `issue_project` optionally names the board
+new issues belong on), and then only against the home row's `GITHUB_REPO`. The sweep reads the open
+issues carrying the label with `stu-forge epics` (GraphQL, sub-issues read to the end; a count the
+forge reports that disagrees with the sub-issues read is a partial read, never a guess). It closes an
+epic only when it has at least one sub-issue, every sub-issue is closed, neither the epic's
+`updatedAt` nor any sub-issue's `closedAt` is under 6 hours old, and it has no `keep-open` label.
+`stu-forge epic-close` comments first and closes as completed second; a failed comment means no
+close, and a failed write counts toward the `Cleanup failing` streak. At most 10 close per sweep, each
+is logged to `<program>.sweep.log`, and the report says `Epics closed: #a, #b` for a day so the owner
+can reopen one. A nested epic closes on a later sweep than its children. Separately, `stu-forge
+unfiled` finds open issues from the last 7 days with no parent epic (epics are exempt from that test)
+or, with `issue_project`, not on the board; the report carries one item, `Unfiled issues: <n> (#a, #b,
+#c +k more)`, said again only when the set gains an issue, never `push: yes`. Stu files and moves
+nothing itself. Design: `docs/superpowers/specs/2026-12-02-fleet-epic-cleanup-design.md`.
+
 ## Merge hold and lock
 
 Stu serialises merges inside one supervisor. A fleet has several, merging into a base branch
