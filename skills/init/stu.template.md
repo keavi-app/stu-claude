@@ -34,6 +34,13 @@ owner_hold:
 # and `seven_day_fable: 5% resets <time>`. A fleet program's `Quota cap:` and `Fable cap:` read it.
 # Leave blank when there is none; a program with a cap then fails `stu-fleet program check`:
 quota_command:
+# Cleanup command: a command the fleet sweep runs from RUN_HOME (never the main checkout, which is
+# read-only while agents run, so use absolute paths or locate the project yourself) when free disk
+# is below a program's `Disk floor:` (at most once per 30 minutes, 10-minute timeout). Blank for none:
+cleanup_command:
+# Cleanup disposable: comma-separated names of ignored build-output directories the sweep may delete with
+# a merged worktree (it already knows common ones such as node_modules and build). Blank adds none:
+cleanup_disposable:
 # Extra issue-search qualifiers /stu:fix-campaign's triage filter appends (e.g. -label:wontfix):
 triage_extra:
 # More ci_* keys, all optional; a blank or absent key means derive (defaults shown):
@@ -95,7 +102,7 @@ keys above are optional. A section
 that answers a question for one repo only is written `## <id> @<name>` (for example
 `## verification-commands @lib`), where <name> is a row; the unsuffixed section belongs to the
 home row. completion-mode, stop-condition-2, deep-pass-model and judgment-model are family-only and cannot take
-an `@<name>` suffix, and the keys owner, project, run_home, merge_lock, fleet_max_lanes, owner_hold, quota_command and triage_extra stay in the
+an `@<name>` suffix, and the keys owner, project, run_home, merge_lock, fleet_max_lanes, owner_hold, quota_command, cleanup_command, cleanup_disposable and triage_extra stay in the
 frontmatter, never on a row.
 -->
 

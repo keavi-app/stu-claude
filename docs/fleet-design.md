@@ -429,6 +429,25 @@ rough edges. Decisions, each with what would reverse it:
    `fleet-relaunch`, and `resume_count` agrees, so the board's `from` matches. Reverses if a settle
    should grant a fresh cap; that would then be counted against the cycle budget explicitly.
 
+## The sweep (0.2.28)
+
+`stu-fleet report` starts `stu-fleet sweep <program>` as a detached child when the last sweep
+finished more than 60 minutes ago and none holds `<program>.sweep.lock`; `report` never waits. The
+sweep removes a worktree only if it is a path on a run's last handoff `PER UNIT` line, the run is
+`done` on the board, the path is a linked worktree inside the worktrees directory, the PR is merged
+from the worktree's own remote and its head commit equals or contains the worktree's `HEAD`, `HEAD`
+is a branch with no rebase, merge or cherry-pick in progress, nothing was touched for six hours, no
+process has its working directory inside (`lsof`, read again right before removal), it is not
+locked and has no submodules, and `git status --ignored` shows no ignored file and only ignored
+directories with disposable names. It never
+uses `--force`, `prune` or branch deletion. It also reports (Limits items, each once, never
+`push: yes`): PRs stuck for a day, a ledger inbox grown by another hundred entries, worktrees kept
+for over a week, and a failure that repeated three sweeps. Below the `Disk floor:` it runs the
+`cleanup_command` Stu config key (run from `RUN_HOME`, so it needs absolute paths or must locate the
+project itself) at most every 30 minutes with a timeout; `cleanup_disposable`
+adds names to the ignored directories a removal may delete. State is `<program>.sweep.json`, the log is
+`<program>.sweep.log`. The full design is `docs/superpowers/specs/2026-12-01-fleet-wave-cleanup-design.md`.
+
 ## Merge hold and lock
 
 Stu serialises merges inside one supervisor. A fleet has several, merging into a base branch

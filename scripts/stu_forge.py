@@ -177,6 +177,29 @@ def v_pr_state(a):
             "AUTO_MERGE " + ("on" if doc.get("autoMergeRequest") else "off")]
 
 
+def v_pr_info(a):
+    """What the fleet sweep needs of one PR: its state, draft flag, head repository, head commit
+    and last activity (GitHub's updatedAt moves on a push, review or comment)."""
+    doc = _pr_view(a, "state,isDraft,headRefOid,headRepository,headRepositoryOwner,updatedAt,url")
+    state = str(doc.get("state") or "").lower()
+    if state not in ("open", "merged", "closed"):
+        raise Fail("forge", "unknown PR state %r" % doc.get("state"))
+    repo = doc.get("headRepository") or {}
+    owner = (doc.get("headRepositoryOwner") or {}).get("login")
+    head_repo = "%s/%s" % (owner, repo.get("name")) if owner and repo.get("name") else "-"
+    sha = str(doc.get("headRefOid") or "")
+    if not re.fullmatch(r"[0-9a-f]{7,64}", sha):
+        raise Fail("forge", "PR has no head commit")
+    updated = str(doc.get("updatedAt") or "")
+    if not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", updated):
+        raise Fail("forge", "PR has no usable updatedAt")
+    return ["STATE " + state,
+            "DRAFT " + ("yes" if doc.get("isDraft") else "no"),
+            "HEAD_SHA " + sha,
+            "HEAD_REPO " + head_repo,
+            "UPDATED " + updated]
+
+
 RUN_ID = re.compile(r"/actions/runs/([0-9]+)")
 
 
@@ -694,6 +717,7 @@ def v_changed_files(a):
 # verb -> (handler, value flags, boolean flags, uses gh)
 VERBS = {
     "pr-state": (v_pr_state, ("slug", "pr"), (), True),
+    "pr-info": (v_pr_info, ("slug", "pr"), (), True),
     "checks": (v_checks, ("slug", "sha"), (), True),
     "required-checks": (v_required_checks, ("slug", "base"), (), True),
     "mergeable": (v_mergeable, ("slug", "pr"), (), True),

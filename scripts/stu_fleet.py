@@ -297,9 +297,18 @@ Every locked step waits at most 100 seconds for the flock, then fails (3) having
 killed gate's forge write keeps the flock; the error names its process group if `ps` still shows
 that write in it.
 
+  sweep P                       the hourly cleanup `report` starts on its own (docs/fleet-design.md,
+                                "The sweep"): removes merged worktrees this program's closed-out
+                                runs created, counts stuck PRs and the ledger inbox, runs the
+                                project's cleanup command below the disk floor. Prints a summary;
+                                findings go to <program>.sweep.json, read by `report`.
+
 The environment variables STU_FLEET_FILE, STU_FLEET_FORGE, STU_FLEET_NOW,
 STU_FLEET_ACT_TIMEOUT, STU_FLEET_LOCK_WAIT,
-STU_FLEET_LABEL_GRACE, STU_FLEET_MAX_LANES and STU_FLEET_NONCE are TEST-ONLY hooks (state file
+STU_FLEET_LABEL_GRACE, STU_FLEET_MAX_LANES, STU_FLEET_NONCE, STU_FLEET_NO_SWEEP (non-empty: `report`
+starts no sweep), STU_FLEET_SWEEP_COMMAND (replaces the sweep child's argv), STU_FLEET_LSOF,
+STU_FLEET_WORKTREES_DIR, STU_FLEET_LEDGER_DIR, STU_FLEET_CLEANUP_COMMAND and
+STU_FLEET_CLEANUP_TIMEOUT are TEST-ONLY hooks (state file
 path, stand-in forge command, clock, grace, lane cap used when the program has no `Max live
 lanes:`, a fixed launch nonce; STU_PROJECTS_ROOT, agent_tree's, points actuals at a fixture); nothing
 in a real run sets them. `hold status` and `lock status` are read-only: they take no
@@ -1381,6 +1390,15 @@ def quota_command():
     if override is not None:
         return override.strip()
     return (config_values().get("QUOTA_COMMAND") or "").strip()
+
+
+def cleanup_command():
+    """The project's disk cleanup command, or "". STU_FLEET_CLEANUP_COMMAND (tests only) replaces
+    the config's `cleanup_command`."""
+    override = os.environ.get("STU_FLEET_CLEANUP_COMMAND")
+    if override is not None:
+        return override.strip()
+    return (config_values().get("CLEANUP_COMMAND") or "").strip()
 
 
 def read_quota(cmd):
@@ -2894,6 +2912,154 @@ BASELINE_NOTE = "Earlier results were taken as the starting point; only new ones
 ASK_KEY_RE = r"[A-Za-z0-9][A-Za-z0-9._:#-]*"
 
 
+# ---- the sweep ---------------------------------------------------------------------------
+
+
+def sweep_path(program):
+    return program + ".sweep.json"
+
+
+def sweep_findings(program):
+    """-> [(key, text)] the last finished sweep left for the report; [] when there is none."""
+    import fleet_sweep
+    try:
+        return fleet_sweep.findings(fleet_sweep.load_state(sweep_path(program)))
+    except (KeyError, TypeError, ValueError):
+        return []
+
+
+def maybe_start_sweep(program):
+    """`report` starts `sweep` as a detached child when the last one finished more than 60 minutes
+    ago and none is running. Never waits and never fails the report."""
+    if os.environ.get("STU_FLEET_NO_SWEEP"):
+        return
+    import fleet_sweep
+    try:
+        st = fleet_sweep.load_state(sweep_path(program))
+        if not fleet_sweep.due(st, now_epoch()) or not fleet_sweep.lock_free(program + ".sweep.lock"):
+            return
+        override = os.environ.get("STU_FLEET_SWEEP_COMMAND")
+        argv = (override.split() if override else [sys.executable, os.path.abspath(__file__)]) + \
+            ([] if override else ["sweep"]) + [program]
+        subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, start_new_session=True, close_fds=True)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass  # the report must not fail over a sweep that could not start
+
+
+def lsof_cwds():
+    """-> ([working directories of every process], None) or (None, why). STU_FLEET_LSOF (tests
+    only) replaces `lsof -d cwd -Fn`: a command printing the same `n<path>` lines."""
+    override = os.environ.get("STU_FLEET_LSOF")
+    argv = [override] if override else ["lsof", "-d", "cwd", "-Fn"]
+    try:
+        p = subprocess.run(argv, capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError) as e:
+        return None, "cannot run lsof (%s)" % type(e).__name__
+    paths = [ln[1:] for ln in p.stdout.splitlines() if ln.startswith("n") and len(ln) > 1]
+    if p.returncode not in (0, 1) or (p.returncode == 1 and not paths and p.stderr.strip()):
+        return None, "lsof failed (exit %d)" % p.returncode
+    if not paths:
+        return None, "lsof listed no processes"  # a machine always has some; empty is unread
+    return paths, None
+
+
+def sweep_pr_info(slug, num):
+    """One PR's facts through the forge (the test stand-in when STU_FLEET_FORGE is set)."""
+    import fleet_sweep
+    cmd = os.environ.get("STU_FLEET_FORGE")
+    argv = ([cmd] if cmd else [sys.executable, os.path.join(HERE, "stu_forge.py")]) + \
+        ["pr-info", "--slug", slug, "--pr", str(num)]
+    try:
+        p = subprocess.run(argv, capture_output=True, text=True, timeout=90, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        raise fleet_sweep.ForgeError("unreachable")
+    lines = p.stdout.splitlines()
+    if p.returncode != 0 or not lines or lines[-1] != "OK":
+        m = re.match(r"ERROR (\S+)", lines[-1]) if lines else None
+        raise fleet_sweep.ForgeError(m.group(1) if m else "unreachable")
+    got = dict(ln.partition(" ")[::2] for ln in lines[:-1])
+    try:
+        updated = parse_stamp(got["UPDATED"])
+        return {"state": got["STATE"], "draft": got["DRAFT"] == "yes", "head_sha": got["HEAD_SHA"],
+                "head_repo": got["HEAD_REPO"], "updated": updated}
+    except (KeyError, ValueError):
+        raise fleet_sweep.ForgeError("unparsed")
+
+
+def cmd_sweep(sub, a):
+    import fleet_sweep
+    program = a["program"]
+    prog = load_program(program)
+    rc = need_valid(prog)
+    if rc:
+        return rc
+    board = {b["slug"]: b for b in effective_board(prog)}
+    runs = []
+    for r in prog["runs"]:
+        facts = scoreboard_facts(r["objective"])
+        handoff = None
+        try:
+            with open(r["objective"], encoding="utf-8") as f:
+                path = last_handoff(f.read())
+            if path != "none" and os.path.isabs(path):
+                with open(path, encoding="utf-8") as f:
+                    handoff = f.read()
+        except (OSError, UnicodeDecodeError):
+            pass
+        readied = set((facts or {}).get("readied", [])) - set((facts or {}).get("merged", []))
+        runs.append({"slug": r["slug"], "state": board[r["slug"]]["state"], "handoff": handoff,
+                     "readied": readied})
+    with fleet_sweep.SweepLock(program + ".sweep.lock") as lk:
+        if not lk.held:
+            print("sweep: already running")
+            return 0
+        try:
+            cfg = config_values()
+        except Fail:
+            cfg = {}
+        run_home = os.environ.get("STU_FLEET_LEDGER_DIR") or (
+            os.path.join(cfg["RUN_HOME"], "ledger-inbox") if cfg.get("RUN_HOME") else None)
+        floor = header_number(prog, "Disk floor")
+        logpath = program + ".sweep.log"
+
+        def log(text):
+            try:
+                with open(logpath, "a") as fh:
+                    fh.write("%s %s\n" % (stamp(), text))
+            except OSError:
+                pass
+        try:
+            timeout = float(os.environ.get("STU_FLEET_CLEANUP_TIMEOUT") or fleet_sweep.CLEANUP_TIMEOUT)
+        except ValueError:
+            timeout = fleet_sweep.CLEANUP_TIMEOUT
+        ctx = fleet_sweep.Ctx(
+            now=now_epoch(), runs=runs, pr_info_fn=sweep_pr_info, lsof_fn=lsof_cwds, log_fn=log,
+            worktrees_dir=os.environ.get("STU_FLEET_WORKTREES_DIR") or cfg.get("WORKTREES_DIR"),
+            disposable=fleet_sweep.disposable_names(cfg.get("CLEANUP_DISPOSABLE")),
+            ledger_dir=run_home, floor=floor, cleanup_dir=cfg.get("RUN_HOME") or os.path.dirname(
+                os.path.abspath(program)),
+            cleanup_timeout=timeout, free_fn=(lambda: free_gb(program)))
+        try:
+            ctx.cleanup_cmd = cleanup_command()
+        except Fail:
+            ctx.cleanup_cmd = ""
+        if not ctx.worktrees_dir:
+            ctx.log("no worktrees directory resolved; nothing will be removed")
+        st = fleet_sweep.load_state(sweep_path(program))
+        try:
+            st, lines = fleet_sweep.sweep(ctx, st)
+        except Exception as e:  # a sweep that crashes still records the failure and its finish time
+            st["errors"] = {"sweep crashed (%s)" % type(e).__name__: st["errors"].get(
+                "sweep crashed (%s)" % type(e).__name__, 0) + 1}
+            st["finished"] = ctx.now
+            lines = ["sweep: crashed (%s: %s)" % (type(e).__name__, e)]
+            log(lines[0])
+        fleet_sweep.save_state(sweep_path(program), st)
+    print("\n".join(lines))
+    return 0
+
+
 def report_path(program):
     return program + ".report.json"
 
@@ -3111,7 +3277,7 @@ def report_asks(doc, prog, board, lim, hold_briefs):
     return sorted(open_asks, key=lambda x: x["n"])
 
 
-def limit_phrases(prog, lim, hold):
+def limit_phrases(prog, lim, hold, program=None):
     """-> [(key, text)] of the standing limit conditions that are true now (each reported once per
     time it becomes true): quota at its cap, disk below its floor, the merge hold with its reason."""
     out = []
@@ -3124,6 +3290,8 @@ def limit_phrases(prog, lim, hold):
             fmt_num(free), floor)))
     if hold:
         out.append(("merge-hold:%s" % hold["reason"], "the merge hold is set: %s" % hold["reason"]))
+    if program:
+        out += sweep_findings(program)  # kept, stuck, ledger and failing items: never `push: yes`
     return out
 
 
@@ -3155,6 +3323,7 @@ def cmd_report(sub, a):
         for x in asks:
             print("Q%d. %s" % (x["n"], x["title"]))
         return 0
+    maybe_start_sweep(program)
     readings = take_readings(prog, program)
     hold = load(state_path())["hold"]
     with ProgramLocked(program) as pl:
@@ -3197,7 +3366,7 @@ def cmd_report(sub, a):
                 if key not in confirmed:
                     name = uid if kind == "done" else (facts or {}).get("names", {}).get(uid, uid)
                     items.append((kind, key, name if kind == "done" else "%s (%s)" % (name, r["slug"])))
-        now_true = limit_phrases(prog, lim, hold)
+        now_true = limit_phrases(prog, lim, hold, program)
         doc["limits"] = [k for k in doc["limits"] if k in {k2 for k2, _ in now_true}]
         notices = new_notices(lim, prog["fleet"]["notices"])
         phrases = list(notices) + [(k, t) for k, t in now_true if k not in doc["limits"]]
@@ -3283,7 +3452,7 @@ def report_sent(a):
         doc["confirmed"] = sorted(set(doc["confirmed"]) | set(pend["items"]))
         # only a hold still true now is marked reported: one seen to clear is reportable again
         lim = limits(prog, effective_board(prog), prog["fleet"], take_readings(prog, program))
-        active = {k for k, _ in limit_phrases(prog, lim, load(state_path())["hold"])}
+        active = {k for k, _ in limit_phrases(prog, lim, load(state_path())["hold"], program)}
         doc["limits"] = [k for k in dict.fromkeys(doc["limits"] + pend["limits"]) if k in active]
         for key, v in pend["asks"].items():
             ent = doc["asks"].get(key)
@@ -3411,17 +3580,18 @@ PROGRAM_SPEC = {
     ("actuals", None): ((), ()),
     ("next", None): ((), ()),
     ("report", None): (("sent",), ("open", "hold-briefs")),
+    ("sweep", None): ((), ()),
     ("ask", "add"): (("key", "title", "file"), ()),
     ("ask", "close"): (("id",), ()),
 }
 USAGE = ("usage: stu-fleet hold set|clear|status | lock take|release|status|arm|merge-at [flags] | "
          "program check P | board show|launch|record|requeue|idle|relaunch|judgment|judged|verdict|draft|settled|set-cap|set-budget|set-limit P [flags] | spend P | actuals P | next P | "
-         "brief P | answer P --line TEXT | report P [--open] [--hold-briefs] [--sent ID] | "
+         "brief P | answer P --line TEXT | report P [--open] [--hold-briefs] [--sent ID] | sweep P | "
          "ask add P --key K [--title T] --file F | ask close P --id Q<n>")
 
 
 def parse(argv):
-    if argv and argv[0] in ("spend", "next", "actuals", "brief", "answer", "report"):
+    if argv and argv[0] in ("spend", "next", "actuals", "brief", "answer", "report", "sweep"):
         key, rest = (argv[0], None), argv[1:]
     elif len(argv) >= 2 and (argv[0], argv[1]) in PROGRAM_SPEC:
         key, rest = (argv[0], argv[1]), argv[2:]
@@ -3454,7 +3624,7 @@ def parse(argv):
 
 DISPATCH = {"hold": cmd_hold, "lock": cmd_lock, "program": cmd_program, "board": cmd_board,
             "spend": cmd_spend, "actuals": cmd_actuals, "next": cmd_next, "brief": cmd_brief,
-            "answer": cmd_answer, "report": cmd_report, "ask": cmd_ask}
+            "answer": cmd_answer, "report": cmd_report, "ask": cmd_ask, "sweep": cmd_sweep}
 
 
 def main(argv):

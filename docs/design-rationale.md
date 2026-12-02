@@ -820,3 +820,12 @@ the coordinator emitted the text, confirmed by `report --sent <id>`: a crash rep
 (headed `May repeat an earlier message.`) instead of losing an item. Ask numbers are permanent, so
 `Q3` means the same ask for as long as it is open and never means another one afterward. The wave
 report, which also carried spend and actuals, is gone; those run when the owner asks.
+
+## The fleet cleans up its own wave (2026-12-01)
+
+In a nine-day trial the owner found, by hand, six stuck PRs, a ledger inbox of 400+ entries and free
+disk down to 71G, and asked for cleanup five times. The sweep removes only worktrees a program's own
+closed-out runs recorded, behind a list of tests that each fail closed: the shared directory holds
+other sessions' work, and `git worktree remove` deletes ignored files too. It reports the rest
+(stuck PRs, the ledger, what it kept, its own failures) through the quiet report rather than acting,
+because those need the owner's judgment.
