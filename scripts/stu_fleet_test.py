@@ -3162,6 +3162,99 @@ def test_check_report():
           ["Not started: #5 (the issue does not say which screen); say go to start it."])
 
 
+def test_program_new():
+    stub = os.path.join(PDIR, "issue-forge.sh")
+    write(stub, """#!/bin/sh
+[ "$1" = issue-info ] || { echo "ERROR usage"; exit 3; }
+case "$5" in
+2) echo "STATE closed"; echo "PULL no"; echo "TITLE Already done" ;;
+3) echo "STATE open"; echo "PULL yes"; echo "TITLE A change" ;;
+4) echo "ERROR not-found"; exit 3 ;;
+5) echo "STATE open"; echo "PULL no"; echo "TITLE Sort A | B  correctly" ;;
+6) echo "ERROR auth"; exit 3 ;;
+*) echo "STATE open"; echo "PULL no"; echo "TITLE Issue $5" ;;
+esac
+echo OK
+""")
+    os.chmod(stub, 0o755)
+    home = os.path.join(PDIR, "newhome")
+    shutil.rmtree(home, ignore_errors=True)
+    env = {"STU_FLEET_FORGE": stub, "STU_FLEET_RUN_HOME": home, "STU_FLEET_GITHUB_REPO": "acme/app",
+           "STU_FLEET_OWNER": "pat", "STU_CONFIG": os.path.join(PDIR, "no-such-stu.md"),
+           "STU_FLEET_QUOTA_COMMAND": ""}
+
+    def new(*args, **extra):
+        e = dict(env, **extra)
+        return pfleet("program", "new", *args, extra=e)
+    rc, out, err = new("--issues", "1,2,3,4,5,1,7")
+    pf = os.path.join(home, "runs", "issues-1-2-3-and-3-more", "program.md")
+    check("program new succeeds and names the program", (rc, out[0]), (0, "program: " + pf))
+    rc2, out2, err2 = pfleet("program", "check", pf, extra=env)
+    check("the program it writes passes program check", rc2, 0)
+    text = open(pf).read()
+    check("one run per open issue, each with its check field", [l for l in text.splitlines() if l.startswith("- issue-")] == [
+        "- issue-%d: %s | after: none | resources: none | check: #%d" % (
+            n, os.path.join(home, "handoffs", "%s-issue-%d-objective.md" % (stu_fleet.stamp(T0)[:10], n)), n)
+        for n in (1, 5, 7)], True)
+    check("the issues that get no run are named with a reason", (
+        '#2 "Already done": not started, closed' in out, '#3 "A change": not started, a pull request, not an issue' in out,
+        "#4: not started, not found" in out, "#1: not started, named twice" in out), (True, True, True, True))
+    check("an Excluded section lists them in the program", "## Excluded" in text and "- #2" in text and "- #4: not found" in text, True)
+    check("the title's pipe is replaced", '#5 "Sort A / B correctly": checking' in out, True)
+    check("defaults are marked and quota is none without a quota command", (
+        "Quota cap: none (default)" in out, "Disk floor: 60G (default)" in out,
+        "Models: supervisor sonnet; judgment opus; fallback sonnet (default)" in out), (True, True, True))
+    obj = open(os.path.join(home, "handoffs", "%s-issue-5-objective.md" % stu_fleet.stamp(T0)[:10])).read()
+    check("the objective names the issue, plain mode, cap 4 and a seeded scoreboard", (
+        "Mode: plain. Cycle cap: 4." in obj, "| 5 | Sort A / B correctly |" in obj, "Run state:              running" in obj,
+        "Cycles used:            0/4" in obj, "Units issued:           5" in obj, "Ever issued:            5" in obj),
+        (True, True, True, True, True, True))
+    # a second call finds every issue claimed by the first run
+    rc, out, err = new("--issues", "1,5", "--name", "again")
+    check("issues already in another run get no run, and with none left nothing is written", (
+        rc, os.path.exists(os.path.join(home, "runs", "again"))), (1, False))
+    check("each is named as already running", ("#1 \"Issue 1\": not started, already in another run" in out), True)
+    # explicit limits, defaults only where unstated
+    rc, out, err = new("--issues", "11", "--name", "lim", "--quota", "60", "--disk", "100G",
+                       "--models", "supervisor sonnet; judgment opus; fallback sonnet",
+                       STU_FLEET_QUOTA_COMMAND=QUOTA_CMD)
+    check("explicit limits override and carry no default marker", (
+        rc, "Quota cap: 60%" in out, "Disk floor: 100G" in out), (0, True, True))
+    rc, out, err = new("--issues", "12", "--name", "qd", STU_FLEET_QUOTA_COMMAND=QUOTA_CMD)
+    check("the quota cap defaults to 85% only with a quota command", "Quota cap: 85% (default)" in out, True)
+    rc, out, err = new("--issues", "13", "--name", "bad", "--quota", "banana")
+    check("a bad limit value is a usage error and writes nothing", (rc, os.path.exists(os.path.join(home, "runs", "bad"))), (2, False))
+    # a forge failure writes nothing
+    rc, out, err = new("--issues", "14,6", "--name", "forgefail")
+    check("a forge failure stops with nothing written", (
+        rc, os.path.exists(os.path.join(home, "runs", "forgefail")),
+        os.path.exists(os.path.join(home, "handoffs", "%s-issue-14-objective.md" % stu_fleet.stamp(T0)[:10]))), (3, False, False))
+    # an existing file refuses everything and removes only what this call made
+    today = stu_fleet.stamp(T0)[:10]
+    keep = write(os.path.join(home, "handoffs", "%s-issue-22-objective.md" % today), "Run state: stopped — x\nkeep me\n")
+    rc, out, err = new("--issues", "21,22", "--name", "clash")
+    check("an existing objective refuses the whole command", (rc, os.path.exists(os.path.join(home, "runs", "clash", "program.md"))), (1, False))
+    check("it leaves nothing it created and never touches the existing file", (
+        os.path.exists(os.path.join(home, "handoffs", "%s-issue-21-objective.md" % today)), open(keep).read()), (False, "Run state: stopped — x\nkeep me\n"))
+    pf2 = os.path.join(home, "runs", "taken", "program.md")
+    os.makedirs(os.path.dirname(pf2))
+    write(pf2, "mine\n")
+    rc, out, err = new("--issues", "31", "--name", "taken")
+    check("an existing program file is refused and left as it was", (rc, open(pf2).read(), os.path.exists(
+        os.path.join(home, "handoffs", "%s-issue-31-objective.md" % today))), (1, "mine\n", False))
+    # a failing program check removes what was written
+    rc, out, err = new("--issues", "41", "--name", "chk", "--quota", "60")
+    check("a limit the config cannot serve fails program check and leaves no file", (
+        rc, os.path.exists(os.path.join(home, "runs", "chk")), os.path.exists(
+            os.path.join(home, "handoffs", "%s-issue-41-objective.md" % today))), (1, False, False))
+    # a check run in a not-done program holds its issue; a done one releases it
+    other = os.path.join(home, "runs", "hold", "program.md")
+    os.makedirs(os.path.dirname(other))
+    write(other, HEADER + "\n## Runs\n- issue-51: %s | after: none | resources: none | check: #51\n" % rulings_objective("h51"))
+    rc, out, err = new("--issues", "51,52", "--name", "second")
+    check("an issue checked in another program is already in a run", ('#51 "Issue 51": not started, already in another run' in out, rc), (True, 0))
+
+
 for t in (test_no_file_means_no_hold, test_lock_take_basics, test_hold_refuses_take,
           test_hold_returns_holder_and_records_landing, test_release_landed_during_hold,
           test_stale_holder_released_on_the_forge, test_forge_unreachable_refuses,
@@ -3177,7 +3270,8 @@ for t in (test_no_file_means_no_hold, test_lock_take_basics, test_hold_refuses_t
           test_standing_limits_check, test_quota_cap_and_disk_floor, test_fable_cap_and_models,
           test_free_gb_without_a_config, test_set_limit_undo_on_error,
           test_quota_reading_fails, test_set_limit, test_quiet_report, test_quiet_report_asks, test_quiet_report_fixes, test_sweep_report, test_sweep_epics,
-          test_check_states, test_check_verdicts, test_check_owner_go_and_drop, test_check_budget_and_holds, test_check_report):
+          test_check_states, test_check_verdicts, test_check_owner_go_and_drop, test_check_budget_and_holds, test_check_report,
+          test_program_new):
     t()
 
 if FAILURES:

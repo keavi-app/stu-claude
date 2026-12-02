@@ -16,6 +16,13 @@
                                         re-reads the hold and the lock (--no-lock: the hold only)
 
   stu-fleet program check PROGRAM       parse and validate a fleet program file
+  stu-fleet program new --issues N,N [--name NAME] [--quota N%|none] [--fable N%|none]
+                        [--models LINE] [--disk NG|none]
+                                        write RUN_HOME/runs/<name>/program.md and one objective per
+                                        open issue of the home row (each run starts in `check`);
+                                        closed, missing, pull-request, duplicate and already-running
+                                        issues get no run and an Excluded line; every file is created
+                                        exclusively, a failure removes only what it created
   stu-fleet board show PROGRAM          print the board (a queued row for every run with none); under a
                                         queued run that `next` holds as fed, an indented
                                         `  wait: fed by <job> (<job state>)` line (display only)
@@ -335,6 +342,7 @@ begins `REFUSED ` followed by the reason text a gate returns (`fleet-hold: ...`,
 `fleet-lock: ...` or `fleet-board: ...`).
 """
 import fcntl
+import glob
 import hashlib
 import json
 import os
@@ -1720,7 +1728,200 @@ def new_notices(lim, seen):
 # ---- program, board, spend, next --------------------------------------------------------
 
 
+PLAIN_DEFAULTS = (("quota", "85%"), ("disk", "60G"),
+                  ("models", "supervisor sonnet; judgment opus; fallback sonnet"))
+
+
+def plain_issue_numbers(text):
+    nums = []
+    for tok in text.split(","):
+        tok = tok.strip().lstrip("#")
+        if not re.fullmatch(r"[1-9][0-9]*", tok):
+            raise Fail(EXIT_USAGE, "--issues is a comma-separated list of issue numbers, got %r" % tok)
+        nums.append(int(tok))
+    return nums
+
+
+def plain_name(nums):
+    shown = "-".join(str(n) for n in nums[:3])
+    return "issues-" + shown + ("-and-%d-more" % (len(nums) - 3) if len(nums) > 3 else "")
+
+
+def plain_claimed(run_home, programs_skip=None):
+    """-> {issue number: where} for issues another run already holds: an objective under handoffs/
+    whose `Run state:` is not stopped or settled, or a `check: #<n>` run of another program whose
+    board row is not done."""
+    held, dropped, progs = {}, set(), []
+    for path in sorted(glob.glob(os.path.join(run_home, "runs", "*", "program.md"))):
+        try:
+            prog = load_program(path)
+        except (Fail, OSError):
+            continue
+        board = {b["slug"]: b for b in effective_board(prog)}
+        progs.append((path, prog, board))
+        for r in prog["runs"]:  # a run that never started holds nothing
+            b = board[r["slug"]]
+            if b["state"] == "done" and b["launches"] == 0 and b["stop"].startswith("check:"):
+                dropped.add(os.path.abspath(r["objective"]))
+    for path in sorted(glob.glob(os.path.join(run_home, "handoffs", "*-issue-*-objective.md"))):
+        if os.path.abspath(path) in dropped:
+            continue
+        m = re.search(r"-issue-([0-9]+)-objective\.md$", path)
+        try:
+            text = open(path, encoding="utf-8").read()
+        except OSError:
+            continue
+        st = re.search(r"(?m)^Run state:\s*(\S+)", text)
+        if m and not (st and st.group(1).lower().startswith(("stopped", "settled"))):
+            held.setdefault(int(m.group(1)), path)
+    for path, prog, board in progs:
+        for r in prog["runs"]:
+            if r.get("check") and board[r["slug"]]["state"] != "done":
+                held.setdefault(r["check"], path)
+    return held
+
+
+def plain_objective(n, title, today):
+    return (
+        "# Objective: issue #%d, %s\n\n"
+        "Written %s. Mode: plain. Cycle cap: 4.\n\n"
+        "## What done means\n\n"
+        "Issue #%d is resolved: its described problem is fixed and the change is merged, or the run "
+        "reports why it cannot be.\n\n"
+        "## Units\n\n| ID | What it is | Contended resource |\n|---|---|---|\n| %d | %s | - |\n\n"
+        "## Rulings already given\n\n"
+        "## Scoreboard\n\n"
+        "Run state:              running\n"
+        "Cycles used:            0/4\n"
+        "Units issued:           %d\n"
+        "Ever issued:            %d\n"
+        "Closed:                 NONE\n"
+        "Merged:                 NONE\n"
+        "Readied:                NONE\n"
+        "Parked:                 NONE\n"
+        "Outstanding:            %d\n"
+        "Last handoff:           none\n" % (n, title, today, n, n, title, n, n, n))
+
+
+def plain_create(path, text, created):
+    """Create `path` exclusively; record it in `created` once it exists."""
+    try:
+        fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
+    except FileExistsError:
+        raise Fail(EXIT_INVALID, "%s already exists; nothing was written" % path)
+    except OSError as e:
+        raise Fail(EXIT_ERROR, "cannot create %s: %s" % (path, e))
+    created.append(path)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(text)
+
+
+def program_new(a):
+    """program new: write a program, one objective per issue, from issue numbers and limits."""
+    import fleet_sweep
+    need(a, "issues")
+    given = {f[0]: normalize_limit(f[0], a[f[0]]) for f in LIMIT_FLAGS if f[0] in a}
+    nums = plain_issue_numbers(a["issues"])
+    cfg = home_config(config_values())
+    run_home = os.environ.get("STU_FLEET_RUN_HOME") or cfg.get("RUN_HOME")
+    slug = os.environ.get("STU_FLEET_GITHUB_REPO") or cfg.get("GITHUB_REPO")
+    owner = os.environ.get("STU_FLEET_OWNER") or cfg.get("OWNER")
+    if not (run_home and slug and owner):
+        raise Fail(EXIT_ERROR, "program new needs a Stu config with a run home, a GitHub repo and an owner")
+    name = a.get("name") or plain_name(list(dict.fromkeys(nums)))
+    if not re.fullmatch(SLUG_RE, name):
+        raise Fail(EXIT_USAGE, "--name must be letters, digits, . _ -")
+    claimed = plain_claimed(run_home)
+    runs, excluded, seen = [], [], set()
+    for n in nums:  # read every issue first: a forge failure writes nothing
+        if n in seen:
+            excluded.append((n, "", "named twice"))
+            continue
+        seen.add(n)
+        try:
+            got = dict(ln.partition(" ")[::2] for ln in forge_lines(
+                "issue-info", ["--slug", slug, "--issue", str(n)]))
+        except fleet_sweep.ForgeError as e:
+            if str(e) == "not-found":
+                excluded.append((n, "", "not found"))
+                continue
+            raise Fail(EXIT_ERROR, "cannot read issue #%d from the forge (%s); nothing written" % (n, e))
+        title = " ".join(got.get("TITLE", "").split()).replace("|", "/") or "(no title)"
+        if got.get("STATE") != "open":
+            excluded.append((n, title, "closed"))
+        elif got.get("PULL") == "yes":
+            excluded.append((n, title, "a pull request, not an issue"))
+        elif n in claimed:
+            excluded.append((n, title, "already in another run"))
+        else:
+            runs.append((n, title))
+    if not runs:
+        for n, title, why in excluded:
+            print('#%d%s: not started, %s' % (n, ' "%s"' % title if title else "", why))
+        raise Fail(EXIT_INVALID, "no issue is left to run; nothing written")
+    today = stamp()[:10]
+    ddir = os.path.join(run_home, "runs", name)
+    ppath = os.path.join(ddir, "program.md")
+    header = [("Owner", owner, False), ("Settle mode", "draft", False)]
+    quota_default = bool(quota_command())
+    for flag, key, _rx, _shape in LIMIT_FLAGS:
+        if flag in given:
+            header.append((key, given[flag], False))
+        else:
+            dflt = dict(PLAIN_DEFAULTS).get(flag)
+            if flag == "quota":
+                dflt = dflt if quota_default else "none"
+            if dflt and not (flag == "fable"):
+                header.append((key, dflt, True))
+    lines = ["# Fleet program: %s" % name] + [
+        "%s: %s" % (k, v) for k, v, d in header]
+    lines += ["", "## Runs"]
+    objs = []
+    for n, title in runs:
+        opath = os.path.join(run_home, "handoffs", "%s-issue-%d-objective.md" % (today, n))
+        objs.append((opath, plain_objective(n, title, today)))
+        lines.append("- issue-%d: %s | after: none | resources: none | check: #%d" % (n, opath, n))
+    if excluded:
+        lines += ["", "## Excluded"] + ["- #%d%s: %s" % (n, ' "%s"' % t if t else "", why)
+                                         for n, t, why in excluded]
+    text = "\n".join(lines) + "\n"
+    created = []
+    try:
+        os.makedirs(ddir, exist_ok=True)
+        os.makedirs(os.path.join(run_home, "handoffs"), exist_ok=True)
+        for opath, otext in objs:
+            plain_create(opath, otext, created)
+        probs = parse_program(text)["problems"]
+        if probs:
+            raise Fail(EXIT_INVALID, "the program it would write fails program check: %s" % probs[0])
+        plain_create(ppath, text, created)
+        prog = load_program(ppath)
+        if need_valid(prog):
+            raise Fail(EXIT_INVALID, "the program it wrote fails program check; files removed")
+    except BaseException:
+        for p in created:  # only what this call created
+            try:
+                os.unlink(p)
+            except OSError:
+                pass
+        try:
+            os.rmdir(ddir)  # only if this call left it empty
+        except OSError:
+            pass
+        raise
+    print("program: %s" % ppath)
+    for n, title in runs:
+        print('#%d "%s": checking' % (n, title))
+    for n, title, why in excluded:
+        print('#%d%s: not started, %s' % (n, ' "%s"' % title if title else "", why))
+    for k, v, d in header:
+        print("%s: %s%s" % (k, v, " (default)" if d else ""))
+    return 0
+
+
 def cmd_program(sub, a):
+    if sub == "new":
+        return program_new(a)
     prog = load_program(a["program"])
     rc = need_valid(prog)
     if rc:
@@ -2019,6 +2220,18 @@ def record_checked(a, run, b):
     return 0
 
 
+def normalize_limit(flag, v):
+    """A limit flag's value as the program file spells it, or a usage refusal. Shared by
+    `board set-limit` and `program new`."""
+    _, _, rx, shape = [f for f in LIMIT_FLAGS if f[0] == flag][0]
+    v = v.strip()
+    if rx and v != "none" and re.fullmatch(r"[0-9]+", v):
+        v += "G" if flag == "disk" else "%"  # `88` means 88%, `100` means 100G
+    if (v != "none" or flag == "models") and not (re.fullmatch(rx, v) if rx else parse_models(v)[0]):
+        raise Fail(EXIT_USAGE, "--%s must be %s" % (flag, shape))
+    return v
+
+
 def board_set_limit(a):
     """board set-limit: rewrite (or add) each standing-limit header named, under the program lock,
     re-running the program check on the result (refused 1, file unchanged, if it fails)."""
@@ -2026,14 +2239,7 @@ def board_set_limit(a):
     given = sorted([f for f in LIMIT_FLAGS if f[0] in a], key=lambda f: f[0] != "models")
     if not given:
         raise Fail(EXIT_USAGE, "set-limit needs one of --quota, --fable, --models, --disk")
-    new = {}
-    for flag, key, rx, shape in given:
-        v = a[flag].strip()
-        if rx and v != "none" and re.fullmatch(r"[0-9]+", v):
-            v += "G" if flag == "disk" else "%"  # `88` means 88%, `100` means 100G
-        if (v != "none" or flag == "models") and not (re.fullmatch(rx, v) if rx else parse_models(v)[0]):
-            raise Fail(EXIT_USAGE, "--%s must be %s" % (flag, shape))
-        new[key] = v
+    new = {key: normalize_limit(flag, a[flag]) for flag, key, _rx, _shape in given}
     with ProgramLocked(a["program"]) as st:
         prog = st.prog
         rc = need_valid(prog)
@@ -3770,6 +3976,7 @@ def cmd_ask(sub, a):
 # ---- command line -----------------------------------------------------------------------
 
 SPEC = {
+    ("program", "new"): (("issues", "name", "quota", "fable", "models", "disk"), ()),
     ("hold", "set"): (("reason",), ()),
     ("hold", "clear"): ((), ()),
     ("hold", "status"): ((), ()),
@@ -3809,7 +4016,7 @@ PROGRAM_SPEC = {
     ("ask", "close"): (("id",), ()),
 }
 USAGE = ("usage: stu-fleet hold set|clear|status | lock take|release|status|arm|merge-at [flags] | "
-         "program check P | board show|launch|record|requeue|idle|relaunch|check-start|checked|judgment|judged|verdict|draft|settled|set-cap|set-budget|set-limit P [flags] | spend P | actuals P | next P | "
+         "program check P | program new --issues N,N [--name NAME] [--quota N%|none] [--fable N%|none] [--models LINE] [--disk NG|none] | board show|launch|record|requeue|idle|relaunch|check-start|checked|judgment|judged|verdict|draft|settled|set-cap|set-budget|set-limit P [flags] | spend P | actuals P | next P | "
          "brief P | answer P --line TEXT | report P [--open] [--hold-briefs] [--sent ID] | sweep P | "
          "ask add P --key K [--title T] --file F | ask close P --id Q<n>")
 
