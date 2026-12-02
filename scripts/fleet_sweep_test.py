@@ -205,6 +205,13 @@ def test_removal_and_its_safety_tests():
     def locked(r, wt):
         sh("git", "-C", r.main, "worktree", "lock", wt)
     kept("a locked worktree", mod=locked)
+    # git refuses to remove a locked worktree itself, so prove Stu's own test fires too
+    r = Repo()
+    wt, row, num, f = r.unit()
+    locked(r, wt)
+    ctx, st, lines = run_sweep(r, [row], {num: f})
+    ev = fs.evaluate(ctx, fs.per_unit_rows(row)[0])
+    check("the lock is Stu's own refusal, not only git's", (ev["ok"], "busy" in ev["fail"]), (False, True))
 
     def submodules(r, wt):
         write(os.path.join(wt, ".gitmodules"), "[submodule \"x\"]\n\tpath = x\n\turl = ../x\n")
