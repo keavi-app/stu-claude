@@ -3196,6 +3196,10 @@ def test_check_report():
     rc, out4, err = pfleet("report", PROG)
     check("a dropped run reports once as Not started", [x for x in out4 if x.startswith("Not started")],
           ["Not started: #5 (dropped by you)"])
+    # a drop after a reported STALE is reported once more, as dropped
+    pfleet("board", "checked", PROG, "--run", "issue-4", "--owner", "drop", "--line", "drop it")
+    rc, out5, err = pfleet("report", PROG)
+    check("a drop after a reported STALE is reported as dropped", "Not started: #4 (dropped by you)" in out5, True)
 
 
 def test_program_new():

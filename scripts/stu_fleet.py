@@ -3618,7 +3618,9 @@ def run_items(slug, facts, state, stop="none"):
         if uid not in facts["dropped"] and uid not in facts["merged"] and uid not in facts["readied"]:
             out.append(("finished:%s:%s" % (slug, uid), "finished", uid))
     if state == "done" and stop.startswith("check:"):
-        out.append(("notstarted:%s" % slug, "notstarted", slug))  # never started: not `Done:`
+        # never started: not `Done:`. A later owner drop is a new outcome, so it gets its own key.
+        key = "notstarted:%s%s" % (slug, ":dropped" if stop == "check: dropped by you" else "")
+        out.append((key, "notstarted", slug))
     elif state == "done":
         out.append(("done:%s" % slug, "done", slug))
     return out
