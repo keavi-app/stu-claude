@@ -1,0 +1,297 @@
+#!/usr/bin/env python3
+"""Record which model each stu seat was dispatched on, against the run skill's routing table.
+
+Two entry points, one file:
+
+  seat_log.py                     PreToolUse hook on the Agent tool (hooks/hooks.json). Reads the
+                                  hook payload on stdin and appends one JSONL line per stu:*
+                                  dispatch to <RUN_HOME>/runs/seats.jsonl.
+  seat_log.py report [--since <iso>] [--session <id>]
+                                  (bin/stu-seats) summarises that log.
+
+RECORD, NEVER BLOCK. The hook exits 0 on every path, prints nothing (never a deny decision), and
+writes nothing when it cannot find RUN_HOME. A seat dispatched off its table row is a record,
+not a refusal: measurement showed off-table seats were no likelier to block or be redone, so
+the cost is visibility and spend. Only the first 200 characters of the prompt's opening line
+are kept; the rest of the prompt is never logged.
+
+THE TABLE lives here as data and is checked against the run skill's routing table by
+scripts/seat_log_test.py, so the two cannot drift. Judgment seats (settler, groomer, designer)
+read their model from the `judgment-model` config section (empty: opus), and a DEEP-PASS
+dispatch compares against the `deep-pass-model` section's model ID, the same sections
+`stu-env section judgment-model` / `deep-pass-model` print.
+
+Models compare by family (opus, sonnet, haiku, ...): an alias and a pinned ID of one family match.
+An omitted `model` is the agent definition's own frontmatter model, recorded as `default`.
+
+The orchestrator row splits on cycle: `HANDOFF: NONE` in the prompt is cycle 1 (opus); a
+`HANDOFF: <path>` is cycle 2+ (sonnet) only when its briefs are already groomed, which the prompt
+does not say, so a cycle 2+ dispatch on any other model is recorded `unknown`, never `off`.
+A prompt with no HANDOFF line is `unknown` too.
+
+Python 3.9, standard library only.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import sys
+import time
+
+AGENT_PREFIX = "stu:"
+LINE_MAX = 200
+
+# seat type -> model its routing-table row names. "judgment" reads the config section;
+# "orchestrator" splits on cycle; None means the seat has no row (it inherits).
+TABLE = {
+    "scout": "haiku",
+    "verifier": "sonnet",
+    "implementer": "sonnet",
+    "reviewer": "sonnet",
+    "merge-gate": "sonnet",
+    "orchestrator": "orchestrator",
+    "settler": "judgment",
+    "groomer": "judgment",
+    "designer": "judgment",
+}
+ORCHESTRATOR_CYCLE1 = "opus"
+ORCHESTRATOR_CYCLE2 = "sonnet"
+
+# The model an omitted `model` field takes: the agent definition's frontmatter.
+FRONTMATTER = {
+    "scout": "haiku", "verifier": "sonnet", "implementer": "sonnet", "reviewer": "sonnet",
+    "merge-gate": "sonnet", "orchestrator": "opus", "settler": "opus", "groomer": "opus",
+    "designer": "opus",
+}
+
+LINE_KINDS = (("ESCALATION:", "escalation"), ("OWNER:", "owner"), ("DEEP-PASS:", "deep-pass"))
+FAMILIES = ("opus", "sonnet", "haiku", "fable")
+
+
+def family(model):
+    """opus / sonnet / haiku ... from an alias or a pinned ID; else the lowercased string."""
+    m = (model or "").strip().lower()
+    for f in FAMILIES:
+        if f in m:
+            return f
+    return m
+
+
+def line_kind(prompt):
+    """(kind, first 200 chars of the opening line). Only the prompt's first non-blank line counts."""
+    for raw in (prompt or "").splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        for prefix, kind in LINE_KINDS:
+            if line.startswith(prefix):
+                return kind, line[:LINE_MAX]
+        return "none", ""
+    return "none", ""
+
+
+def cycle_of(prompt):
+    """'1' for HANDOFF: NONE, '2+' for a HANDOFF: <path>, else 'unknown'."""
+    m = re.search(r"^[ \t]*HANDOFF:[ \t]*(\S+)", prompt or "", re.M)
+    if not m:
+        return "unknown"
+    return "1" if m.group(1).upper() == "NONE" else "2+"
+
+
+def first_model(text, ids_only=False):
+    """The model named by a config section body: its first model alias or ID, '' when none."""
+    for tok in re.findall(r"[A-Za-z0-9][A-Za-z0-9._\[\]-]*", text or ""):
+        low = tok.lower()
+        if any(f in low for f in FAMILIES) and (not ids_only or low.startswith("claude-")):
+            return tok
+    return ""
+
+
+def table_model(seat, kind, prompt, judgment, deep_pass):
+    """What the table says this dispatch should run on: (model, cycle_state).
+
+    model '' means the table cannot say (unknown); None means the seat has no row."""
+    row = TABLE.get(seat)
+    if row is None:
+        return None
+    if row == "orchestrator":
+        cyc = cycle_of(prompt)
+        if cyc == "1":
+            return ORCHESTRATOR_CYCLE1
+        if cyc == "2+":
+            return ORCHESTRATOR_CYCLE2
+        return ""
+    if row == "judgment":
+        if kind == "deep-pass" and deep_pass:
+            return deep_pass
+        return judgment or "opus"
+    return row
+
+
+def classify(seat, requested, prompt, judgment="", deep_pass=""):
+    """One record's judgment fields. Pure: no I/O."""
+    kind, line = line_kind(prompt)
+    effective = requested or FRONTMATTER.get(seat, "")
+    want = table_model(seat, kind, prompt, judgment, deep_pass)
+    if want is None:
+        on = "n/a"
+        want = ""
+    elif want == "":
+        on = "unknown"
+    elif family(effective) == family(want):
+        on = "on"
+    elif TABLE.get(seat) == "orchestrator" and cycle_of(prompt) == "2+":
+        on = "unknown"   # a resume with no groomed brief on disk is an opus row
+        want = ORCHESTRATOR_CYCLE2
+    else:
+        on = "off"
+    return {"table": want, "on_table": on, "line_kind": kind, "line": line}
+
+
+def run_home(cwd):
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import stu_env
+    env = stu_env.resolve(cwd=cwd, require_config=True, forge_lookup=False)
+    return env["RUN_HOME"], env
+
+
+def section_model(env, sid, ids_only=False):
+    import stu_env
+    try:
+        body = stu_env.section(env["_BODY"], sid, env.get("_NAME"), env.get("_HOME", True))
+    except Exception:
+        return ""
+    return first_model(body, ids_only)
+
+
+def log_path(cwd=None):
+    override = os.environ.get("SEAT_LOG_FILE")
+    if override:
+        return override, None
+    home, env = run_home(cwd)
+    if not home:
+        raise RuntimeError("no RUN_HOME")
+    return os.path.join(home, "runs", "seats.jsonl"), env
+
+
+def hook(payload):
+    if payload.get("tool_name") not in ("Agent", "Task"):
+        return
+    ti = payload.get("tool_input") or {}
+    st = ti.get("subagent_type") or ""
+    if not isinstance(st, str) or not st.startswith(AGENT_PREFIX):
+        return
+    seat = st[len(AGENT_PREFIX):]
+    path, env = log_path(payload.get("cwd") or None)
+    judgment = deep = ""
+    if TABLE.get(seat) == "judgment":
+        if env is None:
+            env = run_home(payload.get("cwd") or None)[1]
+        judgment = section_model(env, "judgment-model")
+        deep = section_model(env, "deep-pass-model", ids_only=True)
+    requested = ti.get("model") if isinstance(ti.get("model"), str) else ""
+    rec = {"ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+           "session": str(payload.get("session_id") or ""), "type": st,
+           "model": requested or "default"}
+    rec.update(classify(seat, requested, ti.get("prompt") or "", judgment, deep))
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
+    try:
+        os.write(fd, (json.dumps(rec, sort_keys=True) + "\n").encode("utf-8"))
+    finally:
+        os.close(fd)
+
+
+def pct(on, off):
+    return "-" if on + off == 0 else "%d%%" % round(100.0 * on / (on + off))
+
+
+def report(rows, malformed=0):
+    def tally(key):
+        out = {}
+        for r in rows:
+            t = out.setdefault(r.get(key, "?"), {"n": 0, "on": 0, "off": 0, "unknown": 0, "nl": 0})
+            t["n"] += 1
+            on = r.get("on_table")
+            if on in ("on", "off", "unknown"):
+                t[on] += 1
+            if on == "off" and r.get("line_kind") == "none":
+                t["nl"] += 1
+        return out
+    lines = []
+    for title, key in (("seat type", "type"), ("line kind", "line_kind")):
+        lines.append("%-22s %5s %5s %5s %8s %12s %9s" % (
+            title, "n", "on", "off", "unknown", "off-no-line", "on-table"))
+        for name, t in sorted(tally(key).items()):
+            lines.append("%-22s %5d %5d %5d %8d %12d %9s" % (
+                name, t["n"], t["on"], t["off"], t["unknown"], t["nl"], pct(t["on"], t["off"])))
+        lines.append("")
+    if malformed:
+        lines.append("unreadable log lines skipped: %d" % malformed)
+    off = sum(1 for r in rows if r.get("on_table") == "off")
+    nl = sum(1 for r in rows if r.get("on_table") == "off" and r.get("line_kind") == "none")
+    lines.append("Seats off-table: %d (no line: %d)" % (off, nl))
+    return "\n".join(lines) + "\n"
+
+
+def cmd_report(args):
+    since = session = None
+    it = iter(args)
+    for a in it:
+        if a in ("--since", "--session"):
+            v = next(it, None)
+            if not v:
+                sys.stderr.write("stu-seats: %s needs a value\n" % a)
+                return 2
+            if a == "--since":
+                since = v
+            else:
+                session = v
+        else:
+            sys.stderr.write("usage: stu-seats report [--since <iso>] [--session <id>]\n")
+            return 2
+    try:
+        path, _ = log_path(os.getcwd())
+        with open(path, encoding="utf-8") as fh:
+            text = fh.read()
+    except Exception as e:
+        sys.stdout.write("NO LOG: %s\n" % (str(e) or type(e).__name__))
+        return 1
+    rows, bad = [], 0
+    for raw in text.splitlines():
+        if not raw.strip():
+            continue
+        try:
+            r = json.loads(raw)
+            if not isinstance(r, dict) or "type" not in r:
+                raise ValueError
+        except ValueError:
+            bad += 1
+            continue
+        if since and str(r.get("ts", "")) < since:
+            continue
+        if session and r.get("session") != session:
+            continue
+        rows.append(r)
+    if not rows:
+        sys.stdout.write("NO LOG: no seat rows in %s%s%s\n" % (
+            path, " since " + since if since else "", " for session " + session if session else ""))
+        return 1
+    sys.stdout.write(report(rows, bad))
+    return 0
+
+
+def main(argv):
+    if len(argv) > 1 and argv[1] == "report":
+        return cmd_report(argv[2:])
+    try:
+        raw = sys.stdin.read()
+        hook(json.loads(raw))
+    except BaseException:
+        pass   # a hook is inert: it never fails a dispatch
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
