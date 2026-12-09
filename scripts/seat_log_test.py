@@ -109,6 +109,10 @@ def test_classify():
         check("cycle 2+ no brief, sonnet off", judge("orchestrator", "sonnet", "HANDOFF: %s\n" % h),
               ("off", "none"))
         open(os.path.join(d, "briefs", "7-brief.md"), "w").close()
+        check("cycle 2+ empty brief file is not groomed",
+              judge("orchestrator", "opus", "HANDOFF: %s\n" % h), ("on", "none"))
+        with open(os.path.join(d, "briefs", "7-brief.md"), "w") as fh:
+            fh.write("# Brief\n")
         check("cycle 2+ groomed, sonnet on", judge("orchestrator", "sonnet", "HANDOFF: %s\n" % h),
               ("on", "none"))
         check("cycle 2+ groomed, opus off", judge("orchestrator", "opus", "HANDOFF: %s\n" % h),

@@ -93,6 +93,14 @@ def line_kind(prompt):
     return "none", ""
 
 
+def _filled(path):
+    """A brief file counts only when it is a regular, non-empty file: a just-created one is not groomed."""
+    try:
+        return os.path.isfile(path) and os.path.getsize(path) > 0
+    except OSError:
+        return False
+
+
 def cycle_of(prompt):
     """'1' for HANDOFF: NONE; for a HANDOFF: <path>, '2+' when briefs are groomed on disk, '2+ungroomed'
     when the run directory has no brief, else 'unknown'. The run directory is the parent of the
@@ -110,7 +118,7 @@ def cycle_of(prompt):
         names = os.listdir(briefs)
     except OSError:
         return "unknown"   # no readable briefs directory: the grooming state is not known
-    groomed = any(n.endswith("-brief.md") and os.path.isfile(os.path.join(briefs, n)) for n in names)
+    groomed = any(n.endswith("-brief.md") and _filled(os.path.join(briefs, n)) for n in names)
     return "2+" if groomed else "2+ungroomed"
 
 

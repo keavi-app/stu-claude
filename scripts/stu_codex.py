@@ -177,7 +177,7 @@ nonce>`. A bare `stu-ctx` there would measure the root session, not you.
         text = replace(text, 'You are NOT a fork: you can and must dispatch subagents.',
                        'You are a fresh orchestrator: you can and must dispatch workers using the runtime binding.')
         text = replace(text, 'These carry their own model and effort. **Never pass `model`** except below, and except a model the owner asked for, which opens with its `OWNER:` line (see "Opus escalation").',
-                       'These are logical roles. Use the runtime binding for supported model and effort selection.')
+                       'These are logical roles. Use the runtime binding for supported model and effort selection; a model the owner asked for opens with its `OWNER:` line, outside the numbered conditions below.')
         text = replace(text, '### Opus escalation: name the condition or do not escalate',
                        '### Model escalation: name the condition or do not escalate')
         text = replace(text, '"Orchestrator contract history > Opus escalation".',
@@ -185,7 +185,7 @@ nonce>`. A bare `stu-ctx` there would measure the root session, not you.
         text = replace(text, 'Pass `model: "opus"` only when one of these holds, and open the dispatch prompt with this',
                        'Escalate model or effort only when one of these holds, using only caller-supported settings, and open the dispatch prompt with this')
         text = replace(text, 'Anything else runs on the agent\'s own frontmatter model; "important", "subtle" or "high risk"\ndescribes every issue in the queue.',
-                       'Anything else uses the runtime binding\'s ordinary supported model/effort; "important", "subtle" or "high risk" describes every issue in the queue.')
+                       'Anything else, except a model the owner asked for (its `OWNER:` line), uses the runtime binding\'s ordinary supported model/effort; "important", "subtle" or "high risk" describes every issue in the queue.')
         text = region(text, '## How to wait — never `sleep`\n',
                       'On `CI: BLOCKED_CONFLICT`', WAITING)
         text = replace(text, 'A `PostToolUse` hook (`scripts/turn-guard.py`, `AGENT_CTX_BANDS`) reads both numbers from your\ntranscript and tells you which one tripped: once on approach, again at the bar, then every 25 turns\npast it. That message is this budget speaking, not a suggestion to weigh against finishing.',
