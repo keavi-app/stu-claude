@@ -941,6 +941,10 @@ Make the nonce with `od -An -N6 -tx1 /dev/urandom | tr -d ' \n'` prefixed by `n`
 uses it to find its own transcript (`stu-ctx --nonce`), and `stu-tree` shares the same lookup. It
 is not a secret; it only has to be unique within the session.
 
+Every orchestrator dispatch also carries its handoff on its own line, after the lines above:
+`HANDOFF: <absolute path>`, or `HANDOFF: NONE` in a fresh run's cycle 1. The seat record reads it
+(and `briefs/` beside the handoff's directory) to tell a groomed resume from one with no brief.
+
 `NONE` is legal for exactly one dispatch: a fresh run's cycle 1. `WRONG` (with its line) and
 `UNVERIFIED` never reach this line (both stop the run). The orchestrator's mirror rule lives in
 `${CLAUDE_PLUGIN_ROOT}/agents/orchestrator.md`.
@@ -1002,6 +1006,10 @@ the default:
 | `overnight` | 8 cycles, across all lanes |
 
 Report `CYCLES_USED/CAP` in the morning line.
+
+The morning line also carries `Seats off-table: <n> (no line: <m>)`, the last line of
+`stu-seats report --session <your session id>`. If that prints `NO LOG` (exit nonzero), say
+`Seats off-table: unknown (no log)`; never write `0`.
 
 **The cap counts per run**, not per invocation, and a settle does not reset it. At Resume the
 count continues from `Cycles used:` (`<n+1>/<cap>`) whatever `Run state:` reads, every
@@ -1180,10 +1188,11 @@ issue. Why: design-rationale.md, "Routing is a table, not a judgment".
 **Before every orchestrator dispatch**, in the message that sends it: a cycle-2+ dispatch with a
 groomed brief on disk and `model` other than `sonnet` is a violation, allowed only when its prompt
 opens with `ESCALATION: condition <n> — <specific>` naming one of the orchestrator's enumerated
-conditions (`${CLAUDE_PLUGIN_ROOT}/agents/orchestrator.md`, "Opus escalation"). Without that line, set
-`model: "sonnet"` and send that: the dispatch is never sent non-sonnet, so there is nothing to
+conditions (`${CLAUDE_PLUGIN_ROOT}/agents/orchestrator.md`, "Opus escalation"), or with `OWNER:`
+quoting the owner's words that asked for that model for the orchestrator itself. Without a line,
+set `model: "sonnet"` and send that: the dispatch is never sent non-sonnet, so there is nothing to
 count. Only a dispatch that carries an `ESCALATION:` line increments the scoreboard's `Model
-overrides: n`, and it increments by one.
+overrides: n`, and it increments by one; an `OWNER:` line does not.
 
 **The last row** wins only on a pass whose tokens are overwhelmingly cache reads and whose output
 is small — one deep read of a large context that emits a verdict. It is not a cost measure and
@@ -1199,6 +1208,21 @@ would otherwise use.
 
 Opus escalation keeps the enumerated-condition rule in `${CLAUDE_PLUGIN_ROOT}/agents/orchestrator.md`,
 unchanged, including its literal `ESCALATION: condition <n> — <specific>` line.
+
+**Any seat on a model other than its table row opens its prompt with exactly one of these lines**,
+whoever dispatches it and whichever row it is:
+
+- `ESCALATION: condition <n> — <specific>` — the orchestrator's conditions, unchanged. It is still
+  the only line that increments `Model overrides`.
+- `OWNER: <the owner's words, quoted, or the objective line that asked for it>`
+- `DEEP-PASS: <the large context read>` — the table's last row.
+
+An objective's model rule covers the seat types it names, and a dispatcher quotes it rather than
+extending it to others: "Opus for judgment" is the judgment seats, not implementers. A missing
+line is a record, not a refusal: dispatch goes ahead. A hook (`hooks/hooks.json`) appends every
+`stu:*` dispatch, its model and its line kind to `<RUN_HOME>/runs/seats.jsonl`; `stu-seats report
+[--since <iso>] [--session <id>]` reads it and never blocks anything. Why: design-rationale.md,
+"Off-table seats are recorded, never blocked".
 
 **Passing the model is explicit, and an omission is not neutral.** The choice rides on the `Agent`
 tool's `model` field, which overrides the agent definition's frontmatter. Leaving it off silently

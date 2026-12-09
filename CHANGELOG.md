@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.2.31
+
+- Seats dispatched off their model row are recorded, never blocked. A seat on a model other than its
+  routing-table row now opens its prompt with `ESCALATION:`, `OWNER: <your words>` or `DEEP-PASS:
+  <the read>`; a model rule in an objective covers only the seat types it names ("Opus for
+  judgment" no longer reaches implementers). A new hook logs every `stu:*` dispatch, its model and
+  line kind to `<run home>/runs/seats.jsonl`, and `stu-seats report [--since <iso>] [--session <id>]`
+  summarises it (`NO LOG` when there is none). A run's morning line adds `Seats off-table: n (no
+  line: m)`; the fleet board does not carry it yet.
+- A PR is readied before the merge gate sees it: whoever opens it checks, with the project's
+  `review-evidence` commands, that every commit has a finished review and every declined review
+  finding is in the PR body, and fixes either, instead of letting the gate fail and be re-run.
+
 ## 0.2.30
 
 - Fleet from plain words, with a check before launch. `/stu:fleet #123, #124, quota cap 60%` now

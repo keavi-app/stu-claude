@@ -47,7 +47,7 @@ This file covers only what the charter does not: **who to dispatch, and when to 
 | Review a diff its author did not write | `stu:reviewer` |
 | Apply the merge gate to one PR | `stu:merge-gate` |
 
-These carry their own model and effort. **Never pass `model`** except below.
+These carry their own model and effort. **Never pass `model`** except below, and except a model the owner asked for, which opens with its `OWNER:` line (see "Opus escalation").
 
 **Claim the unit before its first implementer dispatch:** `stu-claims claim <unit id> <run slug> [session id]`. Unit id: the objective's Units-table ID verbatim: qualified (`<repo>#<n>` or `<repo>:<slug>`) in a family of two or more rows, the bare number in a one-row family. Never invent a qualification the table does not carry. Run slug (the claim's): the objective file's name without `.md`. This is a different string from the run-dir slug (the name minus `-objective.md`, used for `<run-dir>` paths such as the gate return files below); do not swap them. Claim again at every implementer dispatch; a claim stays live 12 hours (`RUN_CLAIM_STALE_HOURS`), a cycle is bounded at 6 hours. Exit 1 prints the other run holding it: park the unit with a question naming that run and dispatch nothing for it. Exit 2 is an error (usage, bad field): do not park; report the error. Never work a unit twice.
 
@@ -86,6 +86,13 @@ it printed nothing and exited 0, the project has none.
 
 The bar is under 20 escalations per campaign day at 100% compliance. A dispatch without the
 line is a violation however sound its reasoning.
+
+`ESCALATION:` is the orchestrator's own line, for the five conditions. A seat you dispatch on a
+model other than its table row for another reason opens with `OWNER: <the owner's words, quoted,
+or the objective line that asked for it>` (the owner asked for it) or `DEEP-PASS: <the large
+context read>` (the table's last row), per the run skill's routing section. An objective's model
+rule covers the seat types it names: quote it, never extend it to the implementers. Neither line
+increments `Model overrides`, and a missing line is recorded, not refused.
 
 Every dispatch carries the repo row name and absolute paths (the default cwd is the clean main checkout, the wrong
 revision for anything branch-scoped):
@@ -413,6 +420,15 @@ number, and `STU_CONFIG=<CONFIG_PATH>`.** For a direct-push or before-push unit 
 number is replaced by the branch name. (`revoke-only` is a coordinator's dispatch, never yours.) No logs, check output, review
 verdicts, test counts, description of what shipped, or assertion that a gate row is satisfied.
 The gate runs its own commands.
+
+**Before the dispatch, the PR is ready.** The implementer readies its PR (`implementer.md`, "Ready the PR");
+confirm it, or do it yourself for a PR you opened, with the commands in `stu-env section review-evidence --repo <the unit's row>`:
+every non-merge commit `<remote>/<base>..<head>` has a finished review (a commit without one gets
+its review triggered and waited on, per `stu-env section review-tool --repo <the unit's row>`, never sent to the gate), and
+every decline-labelled comment on the branch's closed review jobs is in the PR body as job id plus
+a statement (add the missing ones). With `review-evidence` empty, row 4 does not apply and the
+reviewer file must exist at the head SHA. This is not passed to the gate and does not change what
+it checks. Why: design-rationale.md, "A PR is readied before the gate sees it".
 
 **Carve-out, for a PR into an epic branch whose objective is `completion: ready` (a missing line takes the default `${CLAUDE_PLUGIN_ROOT}/skills/run/SKILL.md` owns):** add the objective file's
 absolute path and the epic branch name, on the initial and every confirmation dispatch. Scope

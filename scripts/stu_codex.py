@@ -26,7 +26,7 @@ SOURCES.update({'charter': 'skills/fix-campaign/orchestrator-charter.md',
 # needs deliberate adapter review; a new policy sentence must never be silently discarded.
 RUNTIME_REGIONS = {
     '### Liveness: one deadline timer per dispatch, not a poll\n': '3f3791e00a508967933c1e91c5e678fc14514c80d10b7d36d62384074b7bdd27',
-    '## Routing: which agent, which model\n': '574764d47bc368d2ff2497135e71a9defb8610209e72d955a9af550a458bff5f',
+    '## Routing: which agent, which model\n': 'a7a2167cbb2b2e25a8ddd9fc489dab443ac9fa4296633c1085b5d9e38c861f7a',
     '## Turn discipline\n': 'a36c37dbf7ccf144b58733f060c211b3fdb437d6d362a6d6a28f8054d91626f0',
     '**After a repair has been sent, a prose-only stop is still interim:**': '5263f78ffb0a85270ee60a1f230b3eb795d1efa9dfd6b8ff5ebe6edfac506b40',
     '## How to wait — never `sleep`\n': '0d2bb69da5f5937b79c49e0a63a42fb35d1c0c8413e866265b4d6998bed41b29',
@@ -74,6 +74,11 @@ reviews an exact SHA, `stu:merge-gate` collects gate evidence, and `stu:orchestr
 and dispatches. The binding owns supported model/effort selection. Record configured or
 default selection; never infer model metadata from the role name. The canonical numbered
 escalation conditions still apply, including the literal ESCALATION line and scoreboard count.
+A role dispatched on a model other than the one configured for it opens its prompt with exactly one
+of `ESCALATION: condition <n> — <specific>`, `OWNER: <the owner's words, quoted>` or
+`DEEP-PASS: <the large context read>`; an objective's model rule covers only the roles it names.
+A missing line is never a refusal. Codex has no seat-record hook, so `stu-seats report` prints
+`NO LOG` and the morning line says `Seats off-table: unknown (no log)`.
 '''
 WAITING = '''## How to wait — never `sleep`
 
@@ -171,8 +176,8 @@ nonce>`. A bare `stu-ctx` there would measure the root session, not you.
     elif name == 'orchestrator':
         text = replace(text, 'You are NOT a fork: you can and must dispatch subagents.',
                        'You are a fresh orchestrator: you can and must dispatch workers using the runtime binding.')
-        text = replace(text, 'These carry their own model and effort. **Never pass `model`** except below.',
-                       'These are logical roles. Use the runtime binding for supported model and effort selection.')
+        text = replace(text, 'These carry their own model and effort. **Never pass `model`** except below, and except a model the owner asked for, which opens with its `OWNER:` line (see "Opus escalation").',
+                       'These are logical roles. Use the runtime binding for supported model and effort selection; a model the owner asked for opens with its `OWNER:` line, outside the numbered conditions below.')
         text = replace(text, '### Opus escalation: name the condition or do not escalate',
                        '### Model escalation: name the condition or do not escalate')
         text = replace(text, '"Orchestrator contract history > Opus escalation".',
@@ -180,7 +185,7 @@ nonce>`. A bare `stu-ctx` there would measure the root session, not you.
         text = replace(text, 'Pass `model: "opus"` only when one of these holds, and open the dispatch prompt with this',
                        'Escalate model or effort only when one of these holds, using only caller-supported settings, and open the dispatch prompt with this')
         text = replace(text, 'Anything else runs on the agent\'s own frontmatter model; "important", "subtle" or "high risk"\ndescribes every issue in the queue.',
-                       'Anything else uses the runtime binding\'s ordinary supported model/effort; "important", "subtle" or "high risk" describes every issue in the queue.')
+                       'Anything else, except a model the owner asked for (its `OWNER:` line), uses the runtime binding\'s ordinary supported model/effort; "important", "subtle" or "high risk" describes every issue in the queue.')
         text = region(text, '## How to wait — never `sleep`\n',
                       'On `CI: BLOCKED_CONFLICT`', WAITING)
         text = replace(text, 'A `PostToolUse` hook (`scripts/turn-guard.py`, `AGENT_CTX_BANDS`) reads both numbers from your\ntranscript and tells you which one tripped: once on approach, again at the bar, then every 25 turns\npast it. That message is this budget speaking, not a suggestion to weigh against finishing.',
