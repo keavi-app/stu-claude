@@ -9,10 +9,10 @@ Two entry points, one file:
   seat_log.py report [--since <iso>] [--session <id>]
                                   (bin/stu-seats) summarises that log.
 
-RECORD, NEVER BLOCK. The hook exits 0 on every path, prints nothing (never a deny decision), and
+RECORD, NEVER BLOCK. The hook exits 0 on every path, writes nothing to stdout (never a deny decision; stu_env may warn on stderr), and
 writes nothing when it cannot find RUN_HOME. A seat dispatched off its table row is a record,
 not a refusal: measurement showed off-table seats were no likelier to block or be redone, so
-the cost is visibility and spend. Only the first 200 characters of the prompt's opening line
+the cost is visibility and spend. Only the first 200 characters of the prompt's reason line (the first line after any dispatch header lines)
 are kept; the rest of the prompt is never logged.
 
 THE TABLE lives here as data and is checked against the run skill's routing table by
@@ -80,11 +80,17 @@ def family(model):
     return m
 
 
+# Header lines a dispatch opens with before its reason line (run skill, "Stamp every orchestrator
+# dispatch"; fleet skill, supervisor launch). line_kind and cycle_of read past them.
+HEADER_PREFIXES = ("SUPERVISED:", "STU-SUPERVISED:", "STU-NONCE:", "HANDOFF:")
+
+
 def line_kind(prompt):
-    """(kind, first 200 chars of the opening line). Only the prompt's first non-blank line counts."""
+    """(kind, first 200 chars of the reason line): the first non-blank line that is not a dispatch
+    header line. Only that line can be an ESCALATION:/OWNER:/DEEP-PASS: line."""
     for raw in (prompt or "").splitlines():
         line = raw.strip()
-        if not line:
+        if not line or line.startswith(HEADER_PREFIXES):
             continue
         for prefix, kind in LINE_KINDS:
             if line.startswith(prefix):
@@ -109,12 +115,15 @@ def _filled(path):
 
 
 def cycle_of(prompt):
-    """'1' for HANDOFF: NONE; for a HANDOFF: <path>, '2+' when briefs are groomed on disk, '2+ungroomed'
-    when the run directory has no brief, else 'unknown'. The run directory is the parent of the
-    handoff's directory, the one that holds `briefs/`."""
-    m = re.search(r"^[ \t]*HANDOFF:[ \t]*(\S+)", prompt or "", re.M)
+    """'1', '2+' (groomed briefs on disk), '2+ungroomed' (a resume with none) or 'unknown'.
+
+    Cycle 1 is `HANDOFF: NONE`, or `SUPERVISED: /stu:run cycle 1` with no handoff line. For a
+    `HANDOFF: <path>` the run directory (the parent of the handoff's directory) holds `briefs/`."""
+    text = prompt or ""
+    m = re.search(r"^[ \t]*HANDOFF:[ \t]*(\S+)", text, re.M)
     if not m:
-        return "unknown"
+        c = re.search(r"^[ \t]*SUPERVISED:[ \t]*/stu:run cycle (\d+)", text, re.M)
+        return "1" if c and int(c.group(1)) == 1 else "unknown"
     if m.group(1).upper() == "NONE":
         return "1"
     run_dir = os.path.dirname(os.path.dirname(os.path.abspath(m.group(1))))

@@ -3,7 +3,7 @@
 
 Decisions pinned: the script's table equals the run skill's routing table and the agents'
 frontmatter; a model is judged by family; a missing line is a record, never a refusal; the hook
-exits 0, prints nothing and writes nothing when it cannot find RUN_HOME, for a non-stu type, or on
+exits 0, writes no stdout and nothing to the log when it cannot find RUN_HOME, for a non-stu type, or on
 garbage input; only the first 200 characters of the opening line are logged; the report prints
 NO LOG (exit 1) for a missing, empty or fully filtered log, never a zero-count pass.
 
@@ -76,6 +76,12 @@ def test_brief_markers_are_in_the_brief_format():
         check("brief-format has heading %r" % m, m in [l.rstrip() for l in fmt], True)
 
 
+def test_run_skill_dispatch_carries_handoff_line():
+    skill = read("skills/run/SKILL.md")
+    check("run skill requires a HANDOFF: <path> line on cycle 2+ dispatches",
+          "`HANDOFF: <absolute path>`" in skill, True)
+
+
 def test_family_and_line_kind():
     check("alias", seat_log.family("opus"), "opus")
     check("pinned id", seat_log.family("claude-sonnet-4-5-20250929"), "sonnet")
@@ -83,7 +89,13 @@ def test_family_and_line_kind():
     check("escalation", seat_log.line_kind("ESCALATION: condition 2 \u2014 auth\nrest")[0], "escalation")
     check("owner after blank lines", seat_log.line_kind("\n\n  OWNER: \"use opus\"")[0], "owner")
     check("deep-pass", seat_log.line_kind("DEEP-PASS: whole branch")[0], "deep-pass")
-    check("line on 2nd line is none", seat_log.line_kind("hello\nOWNER: x")[0], "none")
+    check("a non-header first line ends the scan", seat_log.line_kind("hello\nOWNER: x")[0], "none")
+    hdr = "SUPERVISED: /stu:run cycle 2 \u2014 premise HOLDS: as stated\nSTU-NONCE: n1\nHANDOFF: /x/h.md\n"
+    check("reason line after dispatch headers", seat_log.line_kind(hdr + "ESCALATION: condition 1 \u2014 x\nbody"),
+          ("escalation", "ESCALATION: condition 1 \u2014 x"))
+    check("headers only is none", seat_log.line_kind(hdr), ("none", ""))
+    check("cycle 1 from SUPERVISED line alone", seat_log.cycle_of(hdr.split("\n")[0] + "\n"), "unknown")
+    check("SUPERVISED cycle 1 no handoff", seat_log.cycle_of("SUPERVISED: /stu:run cycle 1 \u2014 premise NONE: as stated\n"), "1")
     check("empty prompt", seat_log.line_kind(""), ("none", ""))
     long = "OWNER: " + "x" * 500
     check("first 200 chars only", len(seat_log.line_kind(long)[1]), 200)
@@ -187,7 +199,7 @@ def test_hook():
         p = hook(repo, env, agent("s1", "stu:implementer", "opus",
                                   "OWNER: \"opus please\"\n" + secret, repo))
         check("exit 0", p.returncode, 0)
-        check("prints nothing (no deny decision)", (p.stdout, p.stderr), ("", ""))
+        check("no stdout, so no deny decision", p.stdout, "")
         rows = [json.loads(l) for l in open(log)]
         check("one row", len(rows), 1)
         r = rows[0]

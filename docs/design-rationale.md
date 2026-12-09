@@ -309,6 +309,11 @@ whether briefs are groomed) it records `unknown` rather than `on`. `stu-seats re
 `NO LOG` rather than print a zero count, and `scripts/seat_log_test.py` pins the script's table to
 the run skill's.
 
+The record reads past the dispatch header lines (`SUPERVISED:`, `STU-NONCE:`, `HANDOFF:`) to find the
+reason line, and the run skill now requires a `HANDOFF: <absolute path>` line on every orchestrator
+dispatch (`NONE` in cycle 1), because a cycle-2+ resume was otherwise unreadable from the prompt and
+every one recorded `unknown`.
+
 ## A PR is readied before the gate sees it (2026-12-09)
 
 Of 1,205 merge-gate dispatches in the same window, 205 returned `GATE: FAIL`. 79 were a declined
