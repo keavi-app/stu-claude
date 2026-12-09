@@ -97,10 +97,23 @@ def test_classify():
     check("pinned id matches family", judge("reviewer", "claude-sonnet-4-5"), ("on", "none"))
     check("cycle 1 opus on", judge("orchestrator", "opus", "HANDOFF: NONE\n"), ("on", "none"))
     check("cycle 1 sonnet off", judge("orchestrator", "sonnet", "HANDOFF: NONE\n"), ("off", "none"))
-    check("cycle 2+ sonnet on", judge("orchestrator", "sonnet", "HANDOFF: /x/h.md\n"), ("on", "none"))
-    check("cycle 2+ opus unknown", judge("orchestrator", "opus", "HANDOFF: /x/h.md\n"),
-          ("unknown", "none"))
-    check("cycle 2+ omitted unknown", judge("orchestrator", "", "HANDOFF: /x/h.md\n"),
+    with tempfile.TemporaryDirectory() as d:
+        os.makedirs(os.path.join(d, "handoffs"))
+        h = os.path.join(d, "handoffs", "h.md")
+        os.makedirs(os.path.join(d, "briefs"))
+        check("cycle 2+ no brief, opus on", judge("orchestrator", "opus", "HANDOFF: %s\n" % h),
+              ("on", "none"))
+        check("cycle 2+ no brief, sonnet off", judge("orchestrator", "sonnet", "HANDOFF: %s\n" % h),
+              ("off", "none"))
+        open(os.path.join(d, "briefs", "7-brief.md"), "w").close()
+        check("cycle 2+ groomed, sonnet on", judge("orchestrator", "sonnet", "HANDOFF: %s\n" % h),
+              ("on", "none"))
+        check("cycle 2+ groomed, opus off", judge("orchestrator", "opus", "HANDOFF: %s\n" % h),
+              ("off", "none"))
+        check("cycle 2+ groomed, omitted (opus) off", judge("orchestrator", "", "HANDOFF: %s\n" % h),
+              ("off", "none"))
+    check("cycle 2+ unreadable run dir unknown",
+          judge("orchestrator", "sonnet", "HANDOFF: /nonexistent/x/handoffs/h.md\n"),
           ("unknown", "none"))
     check("no HANDOFF line unknown", judge("orchestrator", "opus", "go"), ("unknown", "none"))
     check("judgment default opus", judge("settler", "opus"), ("on", "none"))
@@ -112,6 +125,10 @@ def test_classify():
                                          "claude-fable-1"), ("on", "deep-pass"))
     check("deep-pass off family", judge("groomer", "sonnet", "DEEP-PASS: big", "opus",
                                          "claude-fable-1"), ("off", "deep-pass"))
+    check("deep-pass sibling id is off", judge("groomer", "claude-fable-2", "DEEP-PASS: big", "opus",
+                                                "claude-fable-1"), ("off", "deep-pass"))
+    check("deep-pass with no configured id compares family", judge("groomer", "opus",
+          "DEEP-PASS: big", "opus", ""), ("on", "deep-pass"))
     check("supervisor has no row", judge("supervisor", "opus"), ("n/a", "none"))
     check("first_model skips prose", seat_log.first_model("As of today: `claude-fable-1`.", True),
           "claude-fable-1")

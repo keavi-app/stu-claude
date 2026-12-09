@@ -24,10 +24,11 @@ dispatch compares against the `deep-pass-model` section's model ID, the same sec
 Models compare by family (opus, sonnet, haiku, ...): an alias and a pinned ID of one family match.
 An omitted `model` is the agent definition's own frontmatter model, recorded as `default`.
 
-The orchestrator row splits on cycle: `HANDOFF: NONE` in the prompt is cycle 1 (opus); a
-`HANDOFF: <path>` is cycle 2+ (sonnet) only when its briefs are already groomed, which the prompt
-does not say, so a cycle 2+ dispatch on any other model is recorded `unknown`, never `off`.
-A prompt with no HANDOFF line is `unknown` too.
+The orchestrator row splits on cycle: `HANDOFF: NONE` in the prompt is cycle 1 (opus). A
+`HANDOFF: <path>` is cycle 2+ (sonnet) when the run directory (the parent of the handoff's
+directory) holds a groomed brief under `briefs/`, and a resume with none (opus) otherwise. When the
+run directory cannot be read, or the prompt has no HANDOFF line, the row is `unknown`, never
+`on`. A DEEP-PASS dispatch compares the exact configured ID, not the family.
 
 Python 3.9, standard library only.
 """
@@ -92,11 +93,23 @@ def line_kind(prompt):
 
 
 def cycle_of(prompt):
-    """'1' for HANDOFF: NONE, '2+' for a HANDOFF: <path>, else 'unknown'."""
+    """'1' for HANDOFF: NONE; for a HANDOFF: <path>, '2+' when briefs are groomed on disk, '2+ungroomed'
+    when the run directory has no brief, else 'unknown'. The run directory is the parent of the
+    handoff's directory, the one that holds `briefs/`."""
     m = re.search(r"^[ \t]*HANDOFF:[ \t]*(\S+)", prompt or "", re.M)
     if not m:
         return "unknown"
-    return "1" if m.group(1).upper() == "NONE" else "2+"
+    if m.group(1).upper() == "NONE":
+        return "1"
+    run_dir = os.path.dirname(os.path.dirname(os.path.abspath(m.group(1))))
+    if not os.path.isdir(run_dir):
+        return "unknown"
+    try:
+        groomed = any(os.path.isfile(os.path.join(run_dir, "briefs", n))
+                      for n in os.listdir(os.path.join(run_dir, "briefs")))
+    except OSError:
+        groomed = False
+    return "2+" if groomed else "2+ungroomed"
 
 
 def first_model(text, ids_only=False):
@@ -121,6 +134,8 @@ def table_model(seat, kind, prompt, judgment, deep_pass):
             return ORCHESTRATOR_CYCLE1
         if cyc == "2+":
             return ORCHESTRATOR_CYCLE2
+        if cyc == "2+ungroomed":
+            return ORCHESTRATOR_CYCLE1   # a resume with no groomed brief is the opus row
         return ""
     if row == "judgment":
         if kind == "deep-pass" and deep_pass:
@@ -139,11 +154,11 @@ def classify(seat, requested, prompt, judgment="", deep_pass=""):
         want = ""
     elif want == "":
         on = "unknown"
+    elif kind == "deep-pass" and deep_pass and TABLE.get(seat) == "judgment":
+        # The last row pins the exact ID: a sibling version can price cache reads very differently.
+        on = "on" if effective.strip().lower() == want.strip().lower() else "off"
     elif family(effective) == family(want):
         on = "on"
-    elif TABLE.get(seat) == "orchestrator" and cycle_of(prompt) == "2+":
-        on = "unknown"   # a resume with no groomed brief on disk is an opus row
-        want = ORCHESTRATOR_CYCLE2
     else:
         on = "off"
     return {"table": want, "on_table": on, "line_kind": kind, "line": line}

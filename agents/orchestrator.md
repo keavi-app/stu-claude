@@ -47,7 +47,7 @@ This file covers only what the charter does not: **who to dispatch, and when to 
 | Review a diff its author did not write | `stu:reviewer` |
 | Apply the merge gate to one PR | `stu:merge-gate` |
 
-These carry their own model and effort. **Never pass `model`** except below.
+These carry their own model and effort. **Never pass `model`** except below, and except a model the owner asked for, which opens with its `OWNER:` line (see "Opus escalation").
 
 **Claim the unit before its first implementer dispatch:** `stu-claims claim <unit id> <run slug> [session id]`. Unit id: the objective's Units-table ID verbatim: qualified (`<repo>#<n>` or `<repo>:<slug>`) in a family of two or more rows, the bare number in a one-row family. Never invent a qualification the table does not carry. Run slug (the claim's): the objective file's name without `.md`. This is a different string from the run-dir slug (the name minus `-objective.md`, used for `<run-dir>` paths such as the gate return files below); do not swap them. Claim again at every implementer dispatch; a claim stays live 12 hours (`RUN_CLAIM_STALE_HOURS`), a cycle is bounded at 6 hours. Exit 1 prints the other run holding it: park the unit with a question naming that run and dispatch nothing for it. Exit 2 is an error (usage, bad field): do not park; report the error. Never work a unit twice.
 

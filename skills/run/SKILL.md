@@ -1184,10 +1184,11 @@ issue. Why: design-rationale.md, "Routing is a table, not a judgment".
 **Before every orchestrator dispatch**, in the message that sends it: a cycle-2+ dispatch with a
 groomed brief on disk and `model` other than `sonnet` is a violation, allowed only when its prompt
 opens with `ESCALATION: condition <n> — <specific>` naming one of the orchestrator's enumerated
-conditions (`${CLAUDE_PLUGIN_ROOT}/agents/orchestrator.md`, "Opus escalation"). Without that line, set
-`model: "sonnet"` and send that: the dispatch is never sent non-sonnet, so there is nothing to
+conditions (`${CLAUDE_PLUGIN_ROOT}/agents/orchestrator.md`, "Opus escalation"), or with `OWNER:`
+quoting the owner's words that asked for that model for the orchestrator itself. Without a line,
+set `model: "sonnet"` and send that: the dispatch is never sent non-sonnet, so there is nothing to
 count. Only a dispatch that carries an `ESCALATION:` line increments the scoreboard's `Model
-overrides: n`, and it increments by one.
+overrides: n`, and it increments by one; an `OWNER:` line does not.
 
 **The last row** wins only on a pass whose tokens are overwhelmingly cache reads and whose output
 is small — one deep read of a large context that emits a verdict. It is not a cost measure and
