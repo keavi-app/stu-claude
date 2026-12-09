@@ -94,7 +94,7 @@ def test_family_and_line_kind():
     check("reason line after dispatch headers", seat_log.line_kind(hdr + "ESCALATION: condition 1 \u2014 x\nbody"),
           ("escalation", "ESCALATION: condition 1 \u2014 x"))
     check("headers only is none", seat_log.line_kind(hdr), ("none", ""))
-    check("cycle 1 from SUPERVISED line alone", seat_log.cycle_of(hdr.split("\n")[0] + "\n"), "unknown")
+    check("cycle 2+ SUPERVISED line alone is unknown", seat_log.cycle_of(hdr.split("\n")[0] + "\n"), "unknown")
     check("SUPERVISED cycle 1 no handoff", seat_log.cycle_of("SUPERVISED: /stu:run cycle 1 \u2014 premise NONE: as stated\n"), "1")
     check("empty prompt", seat_log.line_kind(""), ("none", ""))
     long = "OWNER: " + "x" * 500

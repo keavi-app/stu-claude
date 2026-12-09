@@ -941,7 +941,7 @@ Make the nonce with `od -An -N6 -tx1 /dev/urandom | tr -d ' \n'` prefixed by `n`
 uses it to find its own transcript (`stu-ctx --nonce`), and `stu-tree` shares the same lookup. It
 is not a secret; it only has to be unique within the session.
 
-Every orchestrator dispatch also carries its handoff on its own line, after those two:
+Every orchestrator dispatch also carries its handoff on its own line, after the lines above:
 `HANDOFF: <absolute path>`, or `HANDOFF: NONE` in a fresh run's cycle 1. The seat record reads it
 (and `briefs/` beside the handoff's directory) to tell a groomed resume from one with no brief.
 
