@@ -291,6 +291,34 @@ Cycle 2+ applies decisions cycle 1 already made, so Sonnet carries it. Grooming 
 multiplies into the implementer, reviewer and fix rounds beneath it, and the blind supervisor holds
 the least information to judge complexity with: pick the row, do not weigh the issue.
 
+## Off-table seats are recorded, never blocked (2026-12-09)
+
+One large user's transcripts, 2026-11-20 to 2026-12-09: 7,243 seat dispatches, 87% on the routing
+table's model. The 13% off the table used 5.4B of 24.6B tokens. Orchestrators matched the table 90%
+of the time, supervisors 82%, main-session coordinators 60-62%. Only 87 prompts carried an
+`ESCALATION:` line. Of 40 sampled off-table dispatches, 40% were owner-directed, 28% had no reason
+visible, 15% were deliberate with no line, 10% were a model rule written into an objective that
+widened the owner's words ("Opus for judgment" became Opus implementers, about 15 seats at 18-29M
+tokens each), and 5% were a fallback. Off-table seats were no likelier to block or be redone than
+on-table ones, so the loss is visibility and spend, not correctness. A refusal would stop real
+owner-directed work to fix a reporting gap, so the rule records instead: `OWNER:` and `DEEP-PASS:`
+join `ESCALATION:` as the three ways to say why, an objective's model rule covers only the seat
+types it names, and a hook (`scripts/seat_log.py`) logs each `stu:*` dispatch with its line kind. The
+hook never blocks and never fails; where it cannot tell (an orchestrator resume, whose row depends on
+whether briefs are groomed) it records `unknown` rather than `on`. `stu-seats report` fails with
+`NO LOG` rather than print a zero count, and `scripts/seat_log_test.py` pins the script's table to
+the run skill's.
+
+## A PR is readied before the gate sees it (2026-12-09)
+
+Of 1,205 merge-gate dispatches in the same window, 205 returned `GATE: FAIL`. 79 were a declined
+review finding missing from the PR body (row 4) and 60 were a commit with no finished review job
+(row 2, per-commit coverage). Each costs a full gate dispatch plus a re-gate, and both are knowable
+from the review tool before the dispatch. So whoever readies the PR checks them with the project's
+`review-evidence` commands and fixes them (trigger the missing review, add the missing disclosure).
+The gate stays independent: nothing from the check is passed to it and its rows are unchanged. No
+retry for a forge 5xx: six cases in the window did not earn a rule.
+
 ## What this design deliberately does not do
 
 - **Does not chase the cache hit rate.** It is ~98%. Any rule aimed at it is waste. The

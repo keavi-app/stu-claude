@@ -26,7 +26,7 @@ SOURCES.update({'charter': 'skills/fix-campaign/orchestrator-charter.md',
 # needs deliberate adapter review; a new policy sentence must never be silently discarded.
 RUNTIME_REGIONS = {
     '### Liveness: one deadline timer per dispatch, not a poll\n': '3f3791e00a508967933c1e91c5e678fc14514c80d10b7d36d62384074b7bdd27',
-    '## Routing: which agent, which model\n': '574764d47bc368d2ff2497135e71a9defb8610209e72d955a9af550a458bff5f',
+    '## Routing: which agent, which model\n': '72b902dc08f9ab4c5031a63af02f73401804f438aa5c48289f4d76e120a85176',
     '## Turn discipline\n': 'a36c37dbf7ccf144b58733f060c211b3fdb437d6d362a6d6a28f8054d91626f0',
     '**After a repair has been sent, a prose-only stop is still interim:**': '5263f78ffb0a85270ee60a1f230b3eb795d1efa9dfd6b8ff5ebe6edfac506b40',
     '## How to wait — never `sleep`\n': '0d2bb69da5f5937b79c49e0a63a42fb35d1c0c8413e866265b4d6998bed41b29',
@@ -74,6 +74,11 @@ reviews an exact SHA, `stu:merge-gate` collects gate evidence, and `stu:orchestr
 and dispatches. The binding owns supported model/effort selection. Record configured or
 default selection; never infer model metadata from the role name. The canonical numbered
 escalation conditions still apply, including the literal ESCALATION line and scoreboard count.
+A role dispatched on a model other than the one configured for it opens its prompt with exactly one
+of `ESCALATION: condition <n> — <specific>`, `OWNER: <the owner's words, quoted>` or
+`DEEP-PASS: <the large context read>`; an objective's model rule covers only the roles it names.
+A missing line is never a refusal. Codex has no seat-record hook, so `stu-seats report` prints
+`NO LOG` and the morning line says `Seats off-table: unknown (no log)`.
 '''
 WAITING = '''## How to wait — never `sleep`
 

@@ -23,5 +23,7 @@ section "Supervised mode" first, because it changes three things and nothing els
   `/stu:settle` or resume line. Write it to `<run-dir>/supervisor-return.txt` first (a fixed path; the coordinator archives it
   with `cp`) and check it with `stu-run-check --supervisor-return <run-dir>/supervisor-return.txt`.
 
-Every other rule of the run skill applies unchanged, including the ban on opening a handoff,
+Every other rule of the run skill applies unchanged, including the one-line record for a seat
+dispatched off its table row (`OWNER:`, `DEEP-PASS:` or `ESCALATION:`, run skill "Routing"; an
+objective's model rule covers only the seat types it names), and including the ban on opening a handoff,
 writing production code, or dispatching two orchestrators for one unit list.

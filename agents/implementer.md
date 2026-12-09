@@ -205,6 +205,24 @@ push above: "commit, get the review clean, do NOT push or open a PR; return bran
 (`orchestrator.md`, the implementer dispatch). Commit, run the review to clean, push nothing,
 open no PR, and return the branch and the SHA.
 
+## Ready the PR
+
+Ready the PR before anyone dispatches the merge gate (whoever opens or updates it; the
+orchestrator before it dispatches the gate if you did not). The gate's rows stay independent and
+nothing here is passed to it; these are the two rows it fails most, and both are knowable now. Use
+the commands in `stu-env section review-evidence --repo <name>`:
+
+- **Coverage (gate rows 2 and 3).** A finished review exists for every non-merge commit
+  `<remote>/<base>..<head>`. A commit with none gets its review triggered (`stu-env section
+  review-tool --repo <name>`) and waited on, not left for the gate to find. With no
+  `review-evidence` (the `stu:reviewer` file path), the reviewer file must exist and name the head
+  SHA before the dispatch.
+- **Disclosure (gate row 4).** Every decline-labelled comment on the branch's closed review jobs
+  appears in the PR body as the job id plus a statement. Add the missing ones to the body. With no
+  `review-evidence`, row 4 does not apply.
+
+Why: design-rationale.md, "A PR is readied before the gate sees it".
+
 ## Never `git stash`
 
 The stash stack lives in the **shared** `.git` directory, not per-worktree. A `git stash pop` here

@@ -1003,6 +1003,10 @@ the default:
 
 Report `CYCLES_USED/CAP` in the morning line.
 
+The morning line also carries `Seats off-table: <n> (no line: <m>)`, the last line of
+`stu-seats report --session <your session id>`. If that prints `NO LOG` (exit nonzero), say
+`Seats off-table: unknown (no log)`; never write `0`.
+
 **The cap counts per run**, not per invocation, and a settle does not reset it. At Resume the
 count continues from `Cycles used:` (`<n+1>/<cap>`) whatever `Run state:` reads, every
 `/stu:settle` line included; a run resuming at its cap stops at once with condition 10, and the
@@ -1199,6 +1203,21 @@ would otherwise use.
 
 Opus escalation keeps the enumerated-condition rule in `${CLAUDE_PLUGIN_ROOT}/agents/orchestrator.md`,
 unchanged, including its literal `ESCALATION: condition <n> — <specific>` line.
+
+**Any seat on a model other than its table row opens its prompt with exactly one of these lines**,
+whoever dispatches it and whichever row it is:
+
+- `ESCALATION: condition <n> — <specific>` — the orchestrator's conditions, unchanged. It is still
+  the only line that increments `Model overrides`.
+- `OWNER: <the owner's words, quoted, or the objective line that asked for it>`
+- `DEEP-PASS: <the large context read>` — the table's last row.
+
+An objective's model rule covers the seat types it names, and a dispatcher quotes it rather than
+extending it to others: "Opus for judgment" is the judgment seats, not implementers. A missing
+line is a record, not a refusal: dispatch goes ahead. A hook (`hooks/hooks.json`) appends every
+`stu:*` dispatch, its model and its line kind to `<RUN_HOME>/runs/seats.jsonl`; `stu-seats report
+[--since <iso>] [--session <id>]` reads it and never blocks anything. Why: design-rationale.md,
+"Off-table seats are recorded, never blocked".
 
 **Passing the model is explicit, and an omission is not neutral.** The choice rides on the `Agent`
 tool's `model` field, which overrides the agent definition's frontmatter. Leaving it off silently
