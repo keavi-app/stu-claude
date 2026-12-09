@@ -26,7 +26,8 @@ An omitted `model` is the agent definition's own frontmatter model, recorded as 
 
 The orchestrator row splits on cycle: `HANDOFF: NONE` in the prompt is cycle 1 (opus). A
 `HANDOFF: <path>` is cycle 2+ (sonnet) when the run directory (the parent of the handoff's
-directory) holds a groomed brief under `briefs/`, and a resume with none (opus) otherwise. When the
+directory) holds a groomed brief (`briefs/*-brief.md`), and a resume with none in a readable `briefs/` (opus)
+otherwise. When the
 run directory cannot be read, or the prompt has no HANDOFF line, the row is `unknown`, never
 `on`. A DEEP-PASS dispatch compares the exact configured ID, not the family.
 
@@ -104,11 +105,12 @@ def cycle_of(prompt):
     run_dir = os.path.dirname(os.path.dirname(os.path.abspath(m.group(1))))
     if not os.path.isdir(run_dir):
         return "unknown"
+    briefs = os.path.join(run_dir, "briefs")
     try:
-        groomed = any(os.path.isfile(os.path.join(run_dir, "briefs", n))
-                      for n in os.listdir(os.path.join(run_dir, "briefs")))
+        names = os.listdir(briefs)
     except OSError:
-        groomed = False
+        return "unknown"   # no readable briefs directory: the grooming state is not known
+    groomed = any(n.endswith("-brief.md") and os.path.isfile(os.path.join(briefs, n)) for n in names)
     return "2+" if groomed else "2+ungroomed"
 
 

@@ -176,7 +176,7 @@ nonce>`. A bare `stu-ctx` there would measure the root session, not you.
     elif name == 'orchestrator':
         text = replace(text, 'You are NOT a fork: you can and must dispatch subagents.',
                        'You are a fresh orchestrator: you can and must dispatch workers using the runtime binding.')
-        text = replace(text, 'These carry their own model and effort. **Never pass `model`** except below.',
+        text = replace(text, 'These carry their own model and effort. **Never pass `model`** except below, and except a model the owner asked for, which opens with its `OWNER:` line (see "Opus escalation").',
                        'These are logical roles. Use the runtime binding for supported model and effort selection.')
         text = replace(text, '### Opus escalation: name the condition or do not escalate',
                        '### Model escalation: name the condition or do not escalate')

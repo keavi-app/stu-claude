@@ -100,7 +100,10 @@ def test_classify():
     with tempfile.TemporaryDirectory() as d:
         os.makedirs(os.path.join(d, "handoffs"))
         h = os.path.join(d, "handoffs", "h.md")
+        check("cycle 2+ no briefs dir is unknown", judge("orchestrator", "opus", "HANDOFF: %s\n" % h),
+              ("unknown", "none"))
         os.makedirs(os.path.join(d, "briefs"))
+        open(os.path.join(d, "briefs", ".DS_Store"), "w").close()
         check("cycle 2+ no brief, opus on", judge("orchestrator", "opus", "HANDOFF: %s\n" % h),
               ("on", "none"))
         check("cycle 2+ no brief, sonnet off", judge("orchestrator", "sonnet", "HANDOFF: %s\n" % h),
