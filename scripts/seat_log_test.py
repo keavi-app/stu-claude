@@ -70,6 +70,12 @@ def test_table_matches_skill_and_agents():
         check("%s frontmatter model" % seat, m and m.group(1), model)
 
 
+def test_brief_markers_are_in_the_brief_format():
+    fmt = read("skills/run/brief-format.md").splitlines()
+    for m in seat_log.BRIEF_MARKERS:
+        check("brief-format has heading %r" % m, m in [l.rstrip() for l in fmt], True)
+
+
 def test_family_and_line_kind():
     check("alias", seat_log.family("opus"), "opus")
     check("pinned id", seat_log.family("claude-sonnet-4-5-20250929"), "sonnet")
@@ -112,7 +118,11 @@ def test_classify():
         check("cycle 2+ empty brief file is not groomed",
               judge("orchestrator", "opus", "HANDOFF: %s\n" % h), ("on", "none"))
         with open(os.path.join(d, "briefs", "7-brief.md"), "w") as fh:
-            fh.write("# Brief\n")
+            fh.write("# Brief\n## What to do\n")
+        check("cycle 2+ partial brief is not groomed",
+              judge("orchestrator", "opus", "HANDOFF: %s\n" % h), ("on", "none"))
+        with open(os.path.join(d, "briefs", "7-brief.md"), "w") as fh:
+            fh.write("# Brief\n## What to do\nx\n## Verification bar\ny\n")
         check("cycle 2+ groomed, sonnet on", judge("orchestrator", "sonnet", "HANDOFF: %s\n" % h),
               ("on", "none"))
         check("cycle 2+ groomed, opus off", judge("orchestrator", "opus", "HANDOFF: %s\n" % h),

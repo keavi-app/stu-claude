@@ -93,12 +93,19 @@ def line_kind(prompt):
     return "none", ""
 
 
+BRIEF_MARKERS = ("## What to do", "## Verification bar")
+
+
 def _filled(path):
-    """A brief file counts only when it is a regular, non-empty file: a just-created one is not groomed."""
+    """A brief counts as groomed only when it carries the headings skills/run/brief-format.md's
+    shape requires for dispatch (what to do, the verification bar): a just-created or partly
+    written file is not groomed."""
     try:
-        return os.path.isfile(path) and os.path.getsize(path) > 0
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            heads = {l.rstrip() for l in fh if l.startswith("## ")}
     except OSError:
         return False
+    return all(m in heads for m in BRIEF_MARKERS)
 
 
 def cycle_of(prompt):
