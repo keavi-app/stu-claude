@@ -379,8 +379,10 @@ and every report you confirm with `--sent`, run `RUN_CTX_SOFT=120000 stu-ctx` an
 A fresh coordinator session started from the handoff works too, for an owner who asks for one.
 The board is the resume state. The handoff is always written to
 `RUN_HOME/runs/<program name>/coordinator-handoff.md`, overwritten whole each time, so another
-session can find it from the program alone. Rewrite it in the same message as every supervisor
-launch or relaunch and every `board record`, so a compaction or a dead session loses nothing. It names the program path, the supervisors still live
+session can find it from the program alone. Rewrite it in the same message as every `stu-fleet board`
+command that changes a run's state (launch, relaunch, record, idle, settled, requeue), so a
+compaction or a dead session loses nothing. On resume the board wins: only a run the board shows
+`live` has a live supervisor, and a handoff entry for any other run is stale and ignored. It names the program path, the supervisors still live
 (slug, agent id, nonce and session id each), and never stops one. Items you were carrying
 survive the handoff too ("When no run is live"). The next coordinator starts at "Startup", then `next`;
 for each live supervisor it re-arms one deadline (operation 3) and checks it is still alive
