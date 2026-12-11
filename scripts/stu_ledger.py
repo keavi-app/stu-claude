@@ -245,23 +245,38 @@ def move_file(path, sub):
     return target
 
 
+def same_archive(target, head, tail):
+    """True when target is an archived copy of this entry with this outcome, whatever date it
+    was written on. An unreadable or non-regular file is never a match (and never touched)."""
+    if os.path.islink(target) or not os.path.isfile(target):
+        return False
+    try:
+        with open(target, errors="replace") as fh:
+            got = fh.read()
+    except OSError:
+        return False
+    return (got.startswith(head) and got.endswith(tail)
+            and re.fullmatch(r"\d{4}-\d{2}-\d{2}", got[len(head):len(got) - len(tail)]) is not None)
+
+
 def archive(path, sub, line):
     """Move a reviewed fallback file into inbox/<sub>/ with the outcome appended, all or
     nothing: the new file is written in full first, and the original is removed only after
     it exists. Any failure leaves the original entry untouched, open and reviewable."""
     dest = os.path.join(os.path.dirname(path), sub)
     stem, ext = os.path.splitext(os.path.basename(path))
-    tmp = target = None
+    tmp = created = None
     try:
         os.makedirs(dest, exist_ok=True)
         fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
         with os.fdopen(fd, errors="replace") as fh:
             text = fh.read()
-        body = text.rstrip("\n") + "\n\n---\n%s %s\n" % (datetime.date.today().isoformat(), line)
+        head = text.rstrip("\n") + "\n\n---\n"
+        tail = " %s\n" % line
+        body = head + datetime.date.today().isoformat() + tail
         target, n = os.path.join(dest, stem + ext), 2
         while os.path.lexists(target):
-            if not os.path.islink(target) and os.path.isfile(target) and \
-                    open(target, errors="replace").read() == body:
+            if same_archive(target, head, tail):
                 os.remove(path)  # an interrupted earlier run already archived it
                 return target
             target, n = os.path.join(dest, "%s-%d%s" % (stem, n, ext)), n + 1
@@ -269,10 +284,11 @@ def archive(path, sub, line):
         with os.fdopen(fd, "w") as fh:
             fh.write(body)
         os.rename(tmp, target)
-        tmp = None
+        tmp, created = None, target
         os.remove(path)
     except OSError as e:
-        for leftover in (tmp, target if os.path.exists(path) else None):
+        # Remove only what this run wrote; an archive that was already there is never touched.
+        for leftover in (tmp, created if os.path.exists(path) else None):
             if leftover:
                 try:
                     os.remove(leftover)

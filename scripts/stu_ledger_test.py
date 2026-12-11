@@ -247,7 +247,7 @@ def test_kata_failures():
             msg = "Dropped at review: interrupted after the archive copy was already written."
             open(os.path.join(e.inbox, "dropped", os.path.basename(paths[1])), "w").write(
                 before.rstrip("\n") + "\n\n---\n%s Dropped at ledger review: %s\n"
-                % (_dt.date.today().isoformat(), msg))
+                % ("2020-01-01", msg))  # written on an earlier day
             open(os.path.join(e.inbox, "dropped", ".stale.tmp"), "w").write("x")
             rc, out, err = e.run("drop", paths[1], "-m", msg)
             check("a retry after an interrupted archive finishes with one copy",
@@ -255,6 +255,18 @@ def test_kata_failures():
                                                          if os.path.basename(paths[1])[:-3] in n)),
                   (0, False, [os.path.basename(paths[1])]))
             open(paths[1], "w").write(before)  # restore the entry for the keep case below
+            # An unreadable archive already there is never deleted, and the entry stays open.
+            other = os.path.join(e.inbox, "dropped", os.path.basename(paths[1]))
+            os.chmod(other, 0)
+            try:
+                rc, out, err = e.run("drop", paths[1], "-m", "Dropped at review: a second reason, while the first archive is unreadable.")
+                check("an unreadable existing archive survives a new drop",
+                      (os.path.lexists(other), rc), (True, 0))
+            finally:
+                os.chmod(other, 0o644)
+            for n in os.listdir(os.path.join(e.inbox, "dropped")):
+                if os.path.basename(paths[1])[:-3] + "-2" in n:
+                    os.rename(os.path.join(e.inbox, "dropped", n), paths[1])  # back for keep
         outside = os.path.join(e.tmp, "outside.md")
         open(outside, "w").write("not ledger")
         link = os.path.join(e.inbox, "2026-01-01-0000-link.md")
