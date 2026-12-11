@@ -42,7 +42,7 @@ emits the guard's own diagnostic rather than a parse error, and a judgment call 
 disagree. Improvised mid-campaign, that is precisely how a broken safety net gets certified as
 working on an ambiguous run.
 
-**Write it to `RUN_HOME/ledger-inbox/`, and do not file an issue.** The filing test requires
+**Record it with `stu-ledger add`, and do not file an issue.** The filing test requires
 a defect *verified against code on the base branch* — and `UNVERIFIED` is the precise statement that it is
 not. Filing here would be inferring a defect from an unfinished check, which is the thing that
 rule exists to stop. It becomes an issue only if someone later establishes the guard is actually
@@ -352,8 +352,12 @@ uncommitted or unmerged work in it, so leave it and report it. Leave live ones a
 
 ## Filing and reporting
 
-New observations go to **new files** in `RUN_HOME/ledger-inbox/` (`YYYY-MM-DD-HHMM-slug.md`,
-no ID). Never append to `ledger.md`. File a GitHub issue only under the three-part test in
+New observations are recorded with `stu-ledger add --title "<one-line claim>" --seat <your seat>`,
+the body on stdin; it prints `LEDGER: <ref>`. With `ledger_backend: files` (the default) that is a
+**new file** in `RUN_HOME/ledger-inbox/` (`YYYY-MM-DD-HHMM-slug.md`, no ID); with `ledger_backend:
+kata` (experimental) it is a kata issue. Exit 5 prints `LEDGER-DUPLICATE:` look-alikes: add what is
+new to one with `stu-ledger note <ref>`, and use `--force-new` only when yours is a different
+thing. Never append to `ledger.md`. File a GitHub issue only under the three-part test in
 `fix-campaign/SKILL.md`. **No backticks, `$(...)`, or `$VAR` in any issue or PR title** — they
 execute as shell. Re-read every title after creating it.
 

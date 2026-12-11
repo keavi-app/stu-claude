@@ -870,8 +870,8 @@ merged.
 with one override: an `AFTER_PASS: <step>: failed` entry on the same return puts the ID in
 `AFTER_PASS_FAILED`, keeps it open, and keeps it out of the accumulated `Merged:`/`Passed:`
 lines. Otherwise the merge is a fact on the row's base branch (`<remote>/<base>`); a `FAIL` on
-that return is CI's health at the merged SHA, a base-branch finding routed to
-`RUN_HOME/ledger-inbox/` — never a reason to withhold the ID from `MERGED_IDS` or hold the
+that return is CI's health at the merged SHA, a base-branch finding recorded with
+`stu-ledger add` — never a reason to withhold the ID from `MERGED_IDS` or hold the
 scoreboard.
 
 **On `CONTINUE`:** decrement the cycle cap, append one line to the handoff, **write the scoreboard
@@ -1147,7 +1147,7 @@ In `## Decisions taken` in the handoff (the `[skim]` tag is defined in `handoff-
 **Finish the thing; do not start the next thing.**
 
 - Needed for your work to be correct and complete -> do it now, whatever its size.
-- A different thing you noticed -> one line to `RUN_HOME/ledger-inbox/`, move on. Do
+- A different thing you noticed -> record it with `stu-ledger add`, move on. Do
   **not** file an issue unless the project guide's filing test says so.
 
 Run `stu-env records fix-when-touched --repo <name>` for the unit's row. If it printed nothing and

@@ -799,7 +799,7 @@ on the base, whatever `GATE:` says, but not as closing, when an `AFTER_PASS` lin
 a unit with a required after-pass step that failed stays open and the step is retried on the next
 dispatch (`failed-optional` never blocks closing). The merge is a fact on `<remote>/<BASE>` regardless of what its CI
 shows now — a `FAIL` here is a finding about BASE's CI health,
-written to `RUN_HOME/ledger-inbox/`, never a reason to hold `MERGED_IDS` back on the
+recorded with `stu-ledger add`, never a reason to hold `MERGED_IDS` back on the
 scoreboard.
 
 ## Return contract

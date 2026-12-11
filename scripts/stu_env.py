@@ -29,7 +29,9 @@ free disk is below the program's floor, default empty; family-only) as `CLEANUP_
 build output; an ignored file always keeps the worktree, default empty; family-only) as `CLEANUP_DISPOSABLE`; `epic_label` (the forge label the project's issue epics carry; setting it turns on
 the fleet sweep's epic closing and unfiled-issue report, default empty = off; family-only) as `EPIC_LABEL`;
 `issue_project` (the forge project board new issues belong on, a title or number; default empty = no board
-test; family-only) as `ISSUE_PROJECT`.
+test; family-only) as `ISSUE_PROJECT`; `ledger_backend` (files|kata, default files; kata is experimental;
+family-only) as `LEDGER_BACKEND`; `ledger_kata_project` (the kata project that holds ledger entries,
+default empty = the stu project name; family-only) as `LEDGER_KATA_PROJECT`.
 HTML comments in a section (the template's /stu:init questions) are not part of its body.
 A flat config (no table) is a family of one; every row key may sit in its frontmatter.
 """
@@ -57,10 +59,12 @@ CI_KINDS = ("aggregator", "list", "none")
 FAMILY_ONLY_KEYS = ("run_home", "project", "owner", "triage_extra", "completion_mode",
                     "stop_condition_2", "deep_pass_model", "judgment_model", "merge_lock",
                     "fleet_max_lanes", "owner_hold", "quota_command", "cleanup_command",
-                    "cleanup_disposable", "epic_label", "issue_project")
+                    "cleanup_disposable", "epic_label", "issue_project", "ledger_backend",
+                    "ledger_kata_project")
 FAMILY_ONLY_SECTIONS = ("completion-mode", "stop-condition-2", "deep-pass-model",
                        "judgment-model")
 OWNER_HOLDS = ("owner-only", "any-question", "none")
+LEDGER_BACKENDS = ("files", "kata")
 MANDATORY = ("slug", "remote", "base", "visibility", "mode", "merge_mode", "ci")
 
 
@@ -713,6 +717,7 @@ def _resolve(cwd, require_config, repo, forge_lookup, full):
     merge_lock = "off"
     fleet_max_lanes = "4"
     owner_hold = "owner-only"
+    ledger_backend = "files"
     if full:
         with _in(label):
             _validate(r, name, strict, home, body, mode, ci_kind)
@@ -763,6 +768,11 @@ def _resolve(cwd, require_config, repo, forge_lookup, full):
                 raise ConfigError("owner_hold must be one of %s, not %r"
                                   % ("|".join(OWNER_HOLDS), fm.get("owner_hold")))
             owner_hold = hold
+            backend = (fm.get("ledger_backend") or "files").strip().lower()
+            if backend not in LEDGER_BACKENDS:
+                raise ConfigError("ledger_backend must be one of %s, not %r"
+                                  % ("|".join(LEDGER_BACKENDS), fm.get("ledger_backend")))
+            ledger_backend = backend
             base, base_source = _base(r, row_path, remote, slug, host, forge_lookup)
             if not base and forge_lookup and table and require_config:
                 raise ConfigError("no base branch resolvable for row %s: set 'base:' under "
@@ -816,6 +826,8 @@ def _resolve(cwd, require_config, repo, forge_lookup, full):
     out["CLEANUP_DISPOSABLE"] = (fm.get("cleanup_disposable") or "").strip()
     out["EPIC_LABEL"] = (fm.get("epic_label") or "").strip()
     out["ISSUE_PROJECT"] = (fm.get("issue_project") or "").strip()
+    out["LEDGER_BACKEND"] = ledger_backend
+    out["LEDGER_KATA_PROJECT"] = (fm.get("ledger_kata_project") or "").strip()
     ci = {}
     if home:
         ci.update((k, v) for k, v in fm.items() if k.startswith("ci_") and len(k) > 3)

@@ -438,6 +438,17 @@ def test_findings():
     check("the next hundred is a new key", got[6], ["sweep-ledger:3|Ledger inbox: 250 entries"])
     check("an unchanged count keeps the key, and a small count clears it", (got[7], got[8]), (got[6:7][0:1] and ["sweep-ledger:3|Ledger inbox: 250 entries"], []))
 
+    # ledger_backend: kata -- the count comes from ledger_count_fn, never the inbox files.
+    st = fs.empty_state()
+    ctx = fs.Ctx(now=NOW, ledger_dir=inbox, runs=[], ledger_count_fn=lambda: 130)
+    st, lines = fs.sweep(ctx, st)
+    check("a count function replaces the file count",
+          ([t for _, t in fs.findings(st) if t.startswith("Ledger")], "ledger inbox 130" in lines[0]),
+          (["Ledger inbox: 130 entries"], True))
+    ctx = fs.Ctx(now=NOW, ledger_dir=inbox, runs=[], ledger_count_fn=lambda: None)
+    st2, lines = fs.sweep(ctx, fs.empty_state())
+    check("an unreadable count is unknown, not zero", ("ledger inbox ?" in lines[0], st2["ledger"]), (True, 0))
+
 
 def kept_items(st):
     return [(k, t) for k, t in fs.findings(st) if t.startswith("Worktrees kept")]

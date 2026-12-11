@@ -99,6 +99,24 @@ def _paths(b, key, problems, allow_none=True):
     return items
 
 
+_LEDGER_REF = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*#[A-Za-z0-9]+$")
+
+
+def _ledger_refs(b, problems):
+    """LEDGER lists what stu-ledger add printed: absolute file paths (ledger_backend: files, or a
+    kata fallback) or kata refs `project#short_id` (ledger_backend: kata), or none."""
+    v = _need(b, "LEDGER", problems)
+    if v is None:
+        return []
+    items = _list(v)
+    if not items and v.strip().lower() != "none":
+        problems.append("LEDGER must be a comma list of ledger refs (paths or project#id) or none")
+    for p in items:
+        if not _LEDGER_REF.match(p):
+            _abs(p, "LEDGER entry", problems)
+    return items
+
+
 def check_groomer(text, job=None, kind=None):
     """-> (block, problems). `job` is the board job the return must name; `kind` is that job's
     kind (groom or audit) and must equal the KIND line."""
@@ -131,7 +149,7 @@ def check_groomer(text, job=None, kind=None):
         if not _list(issues) and issues.strip().lower() != "none":
             problems.append("ISSUES must be a comma list or none")
     _paths(b, "OBJECTIVES", problems)
-    _paths(b, "LEDGER", problems)
+    _ledger_refs(b, problems)
     if st == "SPLIT":
         n = _need(b, "SPLIT", problems)
         count = None

@@ -1,0 +1,251 @@
+#!/usr/bin/env python3
+"""Tests for stu_ledger. A fake `kata` (a Python script holding its state in a JSON file)
+stands in for the real one; HOME is a temp directory; nothing touches the network."""
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import textwrap
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+LEDGER = os.path.join(HERE, "stu_ledger.py")
+CHECKS = 0
+FAILED = []
+
+FAKE_KATA = textwrap.dedent('''\
+    #!/usr/bin/env python3
+    import json, os, sys
+    state_path = os.environ["FAKE_KATA_STATE"]
+    st = json.load(open(state_path)) if os.path.exists(state_path) else {"issues": [], "calls": []}
+    argv = sys.argv[1:]
+    st["calls"].append({"argv": argv, "teammate": os.environ.get("KATA_TEAMMATE", "")})
+    def out(obj, code=0):
+        json.dump(st, open(state_path, "w"))
+        print(json.dumps(obj))
+        sys.exit(code)
+    def err(kind, code, msg, exit_code, data=None):
+        out({"error": {"kind": kind, "code": code, "message": msg, "exit_code": exit_code,
+                       "data": data or {}}}, exit_code)
+    if os.environ.get("FAKE_KATA_DOWN"):
+        err("unavailable", "daemon_unavailable", "daemon unavailable", 7)
+    cmd = argv[0]
+    def opt(name):
+        return argv[argv.index(name) + 1] if name in argv else None
+    def find(ref):
+        for i in st["issues"]:
+            if i["short_id"] == ref:
+                return i
+        err("not_found", "not_found", "no issue", 4)
+    if cmd == "create":
+        title = argv[1]
+        body = sys.stdin.read()
+        if title == "REFUSE":
+            err("validation", "bad_title", "title refused", 3)
+        same = [i for i in st["issues"] if i["title"] == title]
+        if same and "--force-new" not in argv:
+            err("conflict", "duplicate_candidates", "1 existing issue matches this title", 5,
+                {"candidates": [{"short_id": same[0]["short_id"], "title": title,
+                                 "qualified_id": opt("--project") + "#" + same[0]["short_id"]}]})
+        i = {"short_id": "s%03d" % (len(st["issues"]) + 1), "title": title, "body": body,
+             "status": "open", "labels": [opt("--label")], "metadata": {},
+             "created_at": "2026-01-01T00:00:00.000Z", "comments": []}
+        st["issues"].append(i)
+        out({"issue": i})
+    if cmd == "list":
+        out({"issues": [i for i in st["issues"] if i["status"] == "open"
+                        and opt("--label") in i["labels"]]})
+    if cmd == "search":
+        words = [w for w in argv[1:argv.index("--label")]]
+        hits = [i for i in st["issues"] if all(w.lower() in (i["title"] + i["body"]).lower()
+                                               for w in words)]
+        out({"results": [{"issue": i} for i in hits]})
+    if cmd == "show":
+        out({"issue": find(argv[1])})
+    if cmd == "comment":
+        find(argv[1])["comments"].append(sys.stdin.read())
+        out({"ok": True})
+    if cmd == "meta":
+        find(argv[2])["metadata"][argv[3]] = argv[4]
+        out({"ok": True})
+    if cmd == "close":
+        i = find(argv[1])
+        i["status"] = "closed"
+        i["close"] = argv[2:]
+        out({"issue": i})
+    err("usage", "unknown", "unknown command", 2)
+''')
+
+
+def check(name, got, want):
+    global CHECKS
+    CHECKS += 1
+    if got != want:
+        FAILED.append("%s: got %r, want %r" % (name, got, want))
+
+
+class Env:
+    def __init__(self, tmp):
+        self.tmp = tmp
+        self.inbox = os.path.join(tmp, "rh", "ledger-inbox")
+        self.state = os.path.join(tmp, "kata-state.json")
+        self.kata = os.path.join(tmp, "kata")
+        with open(self.kata, "w") as fh:
+            fh.write(FAKE_KATA)
+        os.chmod(self.kata, 0o755)
+        self.env = dict(os.environ, HOME=os.path.join(tmp, "home"), STU_KATA_BIN=self.kata,
+                        FAKE_KATA_STATE=self.state)
+        self.env.pop("STU_CONFIG", None)
+        self.env.pop("KATA_TEAMMATE", None)
+
+    def run(self, *args, stdin="", backend="kata", extra_env=None):
+        flags = ["--backend", backend, "--inbox", self.inbox]
+        if backend == "kata":
+            flags += ["--kata-project", "proj"]
+        env = dict(self.env, **(extra_env or {}))
+        p = subprocess.run([sys.executable, LEDGER] + list(args) + flags, input=stdin,
+                           capture_output=True, text=True, env=env, cwd=self.tmp)
+        return p.returncode, p.stdout, p.stderr
+
+    def state_json(self):
+        return json.load(open(self.state)) if os.path.exists(self.state) else {"issues": [], "calls": []}
+
+    def files(self):
+        return sorted(os.listdir(self.inbox)) if os.path.isdir(self.inbox) else []
+
+
+def test_files_backend():
+    with tempfile.TemporaryDirectory() as tmp:
+        e = Env(tmp)
+        rc, out, err = e.run("add", "--title", "Sweep hangs on a stale mount", backend="files",
+                             stdin="lsof blocks for minutes.\n")
+        check("files add rc", rc, 0)
+        names = e.files()
+        check("files add writes one YYYY-MM-DD-HHMM-slug.md file",
+              (len(names), bool(names) and bool(re.fullmatch(
+                  r"\d{4}-\d{2}-\d{2}-\d{4}-sweep-hangs-on-a-stale-mount\.md", names[0]))), (1, True))
+        check("files add prints the path", out.strip(), "LEDGER: " + os.path.join(e.inbox, names[0]))
+        text = open(os.path.join(e.inbox, names[0])).read()
+        check("files entry holds title and body", text, "**Sweep hangs on a stale mount**\n\nlsof blocks for minutes.\n")
+        e.run("add", "--title", "Sweep hangs on a stale mount", backend="files", stdin="again")
+        check("a same-minute same-title entry gets its own file", len(e.files()), 2)
+        open(os.path.join(e.inbox, "README.md"), "w").write("how to write entries")
+        check("files count ignores the README", e.run("count", backend="files")[1].strip(), "2")
+        rc, out, _ = e.run("list", backend="files")
+        check("files list shows titles", [l.split("\t")[3] for l in out.splitlines()],
+              ["Sweep hangs on a stale mount"] * 2)
+        rc, out, _ = e.run("search", "LSOF", "minutes", backend="files")
+        check("files search matches every word, any case", len(out.splitlines()), 1)
+        check("files never touches kata", os.path.exists(e.state), False)
+        for cmd in (["drop", "x", "-m", "y" * 60], ["promote", "x", "--issue", "u"],
+                    ["keep", "x", "-m", "y" * 40], ["note", "x"]):
+            rc, _, err = e.run(*cmd, backend="files", stdin="body")
+            check("files refuses %s" % cmd[0], (rc, "ledger_backend: kata" in err), (4, True))
+        rc, _, _ = e.run("add", "--title", "empty body", backend="files", stdin="  \n")
+        check("an empty body is a usage error", rc, 2)
+
+
+def test_kata_add_and_review():
+    with tempfile.TemporaryDirectory() as tmp:
+        e = Env(tmp)
+        rc, out, _ = e.run("add", "--title", "Sweep hangs", "--seat", "stu:orchestrator",
+                           stdin="lsof blocks.")
+        check("kata add", (rc, out.strip()), (0, "LEDGER: proj#s001"))
+        call = e.state_json()["calls"][-1]
+        check("kata add labels, keys and scopes the create",
+              ("--label" in call["argv"] and "ledger" in call["argv"], "--idempotency-key" in call["argv"],
+               call["argv"][-3:]), (True, True, ["--project", "proj", "--json"]))
+        check("the seat becomes a valid kata teammate", call["teammate"], "stu-orchestrator")
+        check("kata add writes no file", e.files(), [])
+        rc, out, _ = e.run("add", "--title", "Sweep hangs", stdin="same thing again")
+        check("a look-alike exits 5 and names it", (rc, out.strip()),
+              (5, "LEDGER-DUPLICATE: proj#s001 Sweep hangs"))
+        check("a look-alike records nothing", (len(e.state_json()["issues"]), e.files()), (1, []))
+        rc, out, _ = e.run("add", "--title", "Sweep hangs", "--force-new", stdin="really new")
+        check("--force-new creates anyway", (rc, out.strip()), (0, "LEDGER: proj#s002"))
+        rc, out, _ = e.run("note", "proj#s001", stdin="also seen on the second mount")
+        check("note comments on the entry", (rc, e.state_json()["issues"][0]["comments"]),
+              (0, ["also seen on the second mount"]))
+        check("kata count", e.run("count")[1].strip(), "2")
+        rc, out, _ = e.run("keep", "proj#s001", "-m", "Still real on main; the owner rules next week.")
+        rc, out, _ = e.run("keep", "proj#s001", "-m", "Still real on main; the owner rules next week.")
+        check("keep counts the reviews an entry survived", out.strip(), "LEDGER: proj#s001 kept (2)")
+        rc, out, _ = e.run("list", "--json")
+        rows = json.loads(out)
+        check("list shows kept counts", [(r["ref"], r["kept"]) for r in rows],
+              [("proj#s001", 2), ("proj#s002", 0)])
+        rc, _, err = e.run("drop", "proj#s002", "-m", "too short")
+        check("drop needs a 60-character reason", rc, 2)
+        rc, out, _ = e.run("drop", "proj#s002", "-m", "Dropped at review: a duplicate of s001 with nothing new in it at all.")
+        i2 = e.state_json()["issues"][1]
+        check("drop closes wontfix", (rc, i2["status"], i2["close"][0]), (0, "closed", "--wontfix"))
+        rc, out, _ = e.run("promote", "proj#s001", "--issue", "https://forge.example/o/r/issues/9")
+        i1 = e.state_json()["issues"][0]
+        check("promote closes done with the issue as evidence",
+              (rc, i1["close"][0], "external:https://forge.example/o/r/issues/9" in i1["close"]),
+              (0, "--done", True))
+        check("nothing open after review", e.run("count")[1].strip(), "0")
+        rc, out, _ = e.run("search", "lsof")
+        check("search finds closed entries too", out.split("\t")[:2], ["proj#s001", "closed"])
+
+
+def test_kata_failures():
+    with tempfile.TemporaryDirectory() as tmp:
+        e = Env(tmp)
+        rc, out, _ = e.run("add", "--title", "Seen while down", stdin="body",
+                           extra_env={"FAKE_KATA_DOWN": "1"})
+        check("an unavailable daemon falls back to a file",
+              (rc, "kata unavailable" in out, len(e.files())), (0, True, 1))
+        rc, out, _ = e.run("add", "--title", "Seen with no kata", stdin="body",
+                           extra_env={"STU_KATA_BIN": os.path.join(tmp, "missing")})
+        check("a missing kata falls back to a file", (rc, len(e.files())), (0, 2))
+        rc, out, err = e.run("add", "--title", "REFUSE", stdin="body")
+        check("a kata refusal records nothing and fails", (rc, len(e.files()), "title refused" in err),
+              (6, 2, True))
+        e.run("add", "--title", "An open kata entry", stdin="body")
+        check("count includes fallback files", e.run("count")[1].strip(), "3")
+        rc, out, _ = e.run("count", extra_env={"FAKE_KATA_DOWN": "1"})
+        check("count fails closed when kata is down", (rc, out), (6, ""))
+
+
+def test_config_resolution():
+    with tempfile.TemporaryDirectory() as tmp:
+        e = Env(tmp)
+        repo = os.path.join(tmp, "repo")
+        os.makedirs(os.path.join(repo, ".claude"))
+        subprocess.run(["git", "init", "-q", repo], check=True)
+        cfg = os.path.join(repo, ".claude", "stu.md")
+        rh = os.path.join(tmp, "runhome")
+
+        def run(*args, stdin=""):
+            p = subprocess.run([sys.executable, LEDGER] + list(args), input=stdin,
+                               capture_output=True, text=True, cwd=repo,
+                               env=dict(e.env, STU_CONFIG=cfg))
+            return p.returncode, p.stdout.strip(), p.stderr
+        base = ("---\nowner: o\nproject: demo\nrun_home: %s\nslug: o/r\nremote: origin\nbase: main\n"
+                "visibility: private\nmode: work\nmerge_mode: direct\nci: none\n" % rh)
+        open(cfg, "w").write(base + "---\n")
+        check("default backend is files", run("backend")[1], "files")
+        rc, out, _ = run("add", "--title", "From config", stdin="body")
+        check("files add lands in RUN_HOME/ledger-inbox",
+              (rc, out.startswith("LEDGER: " + os.path.join(rh, "ledger-inbox"))), (0, True))
+        open(cfg, "w").write(base + "ledger_backend: kata\n---\n")
+        rc, out, _ = run("add", "--title", "Into kata", stdin="body")
+        check("kata project defaults to the stu project", out, "LEDGER: demo#s001")
+        open(cfg, "w").write(base + "ledger_backend: kata\nledger_kata_project: work-ledger\n---\n")
+        rc, out, _ = run("add", "--title", "Into the named project", stdin="body")
+        check("ledger_kata_project names the project", out, "LEDGER: work-ledger#s002")
+        open(cfg, "w").write(base + "ledger_backend: notes\n---\n")
+        check("a bad backend is a config error", run("backend")[0], 3)
+
+
+if __name__ == "__main__":
+    for t in (test_files_backend, test_kata_add_and_review, test_kata_failures, test_config_resolution):
+        t()
+    if FAILED:
+        for f in FAILED:
+            print("FAIL " + f)
+        print("failed: %d of %d checks" % (len(FAILED), CHECKS))
+        sys.exit(1)
+    print("ok: %d checks" % CHECKS)

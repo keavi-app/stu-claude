@@ -397,6 +397,8 @@ class Ctx:
       pr_info_fn(slug, number) -> {"state","draft","head_sha","head_repo","updated"} (epoch) or
         raises ForgeError.           lsof_fn() -> ([cwd paths], None) or (None, why).
       disposable: extra directory names.     ledger_dir: the inbox directory or None.
+      ledger_count_fn() -> open ledger entries or None (unreadable); when set it replaces the
+        inbox file count (ledger_backend: kata, where open entries are kata issues).
       floor: the program's disk floor in G or None.   free_fn() -> free G.
       cleanup_cmd: shell command or "".      cleanup_dir: its cwd (RUN_HOME: the main checkout is
         read-only while agents run, so the command must use absolute paths or find the project itself).   cleanup_timeout seconds.
@@ -420,6 +422,7 @@ class Ctx:
         self.lsof_fn = None
         self.disposable = set(DEFAULT_DISPOSABLE)
         self.ledger_dir = None
+        self.ledger_count_fn = None
         self.floor = None
         self.free_fn = None
         self.cleanup_cmd = ""
@@ -669,6 +672,8 @@ def find_unfiled(ctx, st):
 
 
 def count_ledger(ctx):
+    if ctx.ledger_count_fn is not None:
+        return ctx.ledger_count_fn()
     if not ctx.ledger_dir:
         return None
     try:

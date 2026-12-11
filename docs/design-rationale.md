@@ -900,3 +900,26 @@ plus a current handoff is everything a compacted coordinator needs. At the soft 
 coordinator now keeps the handoff current; at the hard band it asks once for `/compact` and keeps
 working.
 
+## The ledger can live in kata, experimentally (2026-12-11)
+
+The ledger was a directory of Markdown files plus a merged `ledger.md`, and every seat wrote to it
+by hand-composing a heredoc. One owner's project measured what that costs over 28 days: about 2,000
+writes against roughly 1,400 reads of ledger content and 130 greps of past entries, but only about
+30 drain moves. Most of the ledger's agent cost is finding and re-reading what is already there, and
+duplicate entries are only caught at review. The merged file itself had grown past 700 KB, and the
+rules around it (never rewrite it in place, assign IDs only at merge) exist because concurrent
+writers lost entries.
+
+kata is a local issue tracker built for agents: one SQLite file, a daemon that serializes writers,
+ranked full-text search, idempotent creates, a look-alike check at create time, and closes that
+require a reason. Those answer the measured costs directly, but whether they pay for themselves in a
+real project is unproven, so it is an experiment behind a config key rather than a new default.
+`files` stays the default, and a project tries kata with one line and leaves with one line.
+
+Every writer goes through one command, `stu-ledger`, for both backends, so the prose stops
+describing file layouts and the backend can change without touching it. With `files` the command
+writes the same file a seat wrote before. A kata that cannot be reached falls back to a file rather
+than losing the observation, and `count` fails closed instead of reporting zero. `keep` counts the
+reviews an entry survives, which turns "promote or drop an entry carried twice" into a number on
+the list instead of a reviewer's memory.
+

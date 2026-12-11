@@ -1415,6 +1415,23 @@ def quota_command():
     return (config_values().get("QUOTA_COMMAND") or "").strip()
 
 
+def ledger_counter(cfg, inbox):
+    """None for the files backend (the sweep counts inbox files itself), else a function that
+    returns the open-entry count from stu-ledger, or None when kata cannot be read."""
+    if (cfg.get("LEDGER_BACKEND") or "files") != "kata":
+        return None
+    sys.path.insert(0, HERE)
+    import stu_ledger
+    project = cfg.get("LEDGER_KATA_PROJECT") or cfg.get("PROJECT") or ""
+
+    def count():
+        try:
+            return len(stu_ledger.open_entries("kata", inbox or "", project))
+        except stu_ledger.Fail:
+            return None
+    return count
+
+
 def cleanup_command():
     """The project's disk cleanup command, or "". STU_FLEET_CLEANUP_COMMAND (tests only) replaces
     the config's `cleanup_command`."""
@@ -3577,6 +3594,8 @@ def cmd_sweep(sub, a):
             ctx.cleanup_cmd = cleanup_command()
         except Fail:
             ctx.cleanup_cmd = ""
+        if not os.environ.get("STU_FLEET_LEDGER_DIR"):
+            ctx.ledger_count_fn = ledger_counter(cfg, run_home)
         label = os.environ.get("STU_FLEET_EPIC_LABEL")
         project = os.environ.get("STU_FLEET_ISSUE_PROJECT")
         try:

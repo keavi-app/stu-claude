@@ -58,8 +58,9 @@ parallel batches, each briefed with the claim and the repo row.
 1. File an issue only when the filing test passes: `${CLAUDE_PLUGIN_ROOT}/skills/fix-campaign/SKILL.md`,
    "Phase 1 — Triage" ("the filing test in `PROJECT_GUIDE` wins; otherwise the default three"). Read
    it there; it is not restated here.
-2. An item that fails it is dropped, or written as a new file under `RUN_HOME/ledger-inbox/`. Never
-   write or append to `ledger.md`. The report says which for each.
+2. An item that fails it is dropped, or recorded with `stu-ledger add` (one entry per item; by default
+   a new file under `RUN_HOME/ledger-inbox/`). Never write or append to `ledger.md`. The report says
+   which for each.
 3. Order the survivors as Phase 1 does. Two items touching the same lines are one unit.
 4. With `FEEDS:` naming a run, write that run's objective at exactly the given path, using the
    objective template in `handoff-format.md`, with `Cycle cap:` stated and one scoreboard unit per
@@ -88,8 +89,8 @@ that.
 
 ## What you write
 
-Only the report at `OUTPUT`, the objective named in `FEEDS`, the issues you file, and ledger-inbox
-files (and deletes). Never write extra copies of your return block anywhere (a `return.txt`, a
+Only the report at `OUTPUT`, the objective named in `FEEDS`, the issues you file, and the ledger
+entries you record with `stu-ledger add` (and deletes). Never write extra copies of your return block anywhere (a `return.txt`, a
 `.return` beside the report): the return is your final message, and the coordinator saves it.
 
 ## Return

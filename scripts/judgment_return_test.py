@@ -60,6 +60,11 @@ expect("groomer blocked without reason", G, "GROOMER: BLOCKED\n", 1, "one-line r
 expect("groomer missing field", G, DONE.replace("ISSUES: 11, 12, 13\n", ""), 1, "ISSUES")
 expect("groomer bad status", G, DONE.replace("DONE", "READY", 1), 1, "GROOMER line must start")
 expect("groomer relative path", G, DONE.replace("/runs/g1/report.md", "report.md"), 1, "absolute")
+expect("groomer ledger kata refs and fallback paths", G,
+       DONE.replace("LEDGER: none", "LEDGER: work-ledger#s0a1, /rh/ledger-inbox/x.md"), 0, "GROOMER OK DONE")
+expect("groomer ledger relative path", G, DONE.replace("LEDGER: none", "LEDGER: inbox/x.md"), 1, "absolute")
+expect("groomer ledger bare id", G, DONE.replace("LEDGER: none", "LEDGER: #s0a1"), 1, "LEDGER entry")
+expect("groomer ledger empty", G, DONE.replace("LEDGER: none", "LEDGER:"), 1, "LEDGER")
 expect("groomer bad issue", G, DONE.replace("11, 12, 13", "eleven"), 1, "ISSUES")
 expect("split with no S lines", G, SPLIT.replace("S1: the api handlers\nS2: the jobs\n", ""), 1,
        "SPLIT says 2")

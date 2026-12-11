@@ -276,6 +276,29 @@ run_case ledger_path_has_no_literal_tilde "CI: FLAKY_RERUN_PASSED" CI_TRIAGE_COM
 { ls "$T/home/rh/ledger-inbox"/*ci-wait-rerun-pr7.md >/dev/null 2>&1 && [ ! -e "$T/cwd/~" ]; } \
   && pass "ledger_path_has_no_literal_tilde: entry under HOME" || bad "ledger_path_has_no_literal_tilde"
 
+# ledger_backend: kata (experimental) records the rerun through stu-ledger and writes no file.
+cat > "$T/kata-stu-env" <<'FAKE'
+#!/bin/sh
+[ "$1" = rows ] && exit 2
+printf "RUN_HOME=%s\nLEDGER_BACKEND=kata\n" "$FAKE_RUN_HOME"
+FAKE
+cat > "$T/fake-ledger" <<'FAKE'
+#!/bin/sh
+{ printf '%s\n' "$*"; cat; } > "$FAKE_LEDGER_LOG"
+echo "LEDGER: proj#s001"
+FAKE
+chmod +x "$T/kata-stu-env" "$T/fake-ledger"
+rm -rf "$T/rhk"
+red_fx
+fx_put "api repos/$SL/commits/aaa/check-runs" "[$(runs_resp "$FAILRUN"),$(runs_resp "$(cr ci success 2 "$(run_url 200 2)")")]"
+put_run 200 aaa "$(job ci success)"; fx_put "run rerun 200" '{"rc":0,"stdout":""}'
+run_case ledger_kata_backend "CI: FLAKY_RERUN_PASSED" CI_TRIAGE_COMMAND="$T/t-flaky" \
+  STU_ENV_CMD="$T/kata-stu-env" FAKE_RUN_HOME="$T/rhk" STU_LEDGER_CMD="$T/fake-ledger" \
+  FAKE_LEDGER_LOG="$T/ledger.log" -- --timeout 20
+{ grep -q -- "add --backend kata --inbox $T/rhk/ledger-inbox --seat stu-ci-wait" "$T/ledger.log" \
+    && grep -q 'triage verdict: flaky' "$T/ledger.log" && [ ! -d "$T/rhk/ledger-inbox" ]; } \
+  && pass "ledger_kata_backend: recorded through stu-ledger, no file" || bad "ledger_kata_backend"
+
 # ---- new: row-selection exit-code table (stu-env rows / plain) ----
 cat > "$T/rc-stu-env" <<'FAKE'
 #!/bin/sh
