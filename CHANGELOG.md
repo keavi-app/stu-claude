@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.2.32
+
+- `/stu:run` started mid-conversation coordinates instead of supervising. When the session already
+  holds a conversation (a design or planning discussion, or a compaction summary), or the owner
+  says to proceed with implementation using stu, the session writes the objective with what the
+  conversation decided, runs the new `stu-fleet program new --objective <path>` for a one-run
+  program, and follows the fleet skill: a background `stu:supervisor` does the work, and the
+  session settles, relaunches and brings the owner only what needs them. It no longer stops at
+  startup on the conversation's size or ends with a `/stu:run` or `/stu:settle` line to paste. A
+  `/stu:run` that opens a fresh session is unchanged.
+- The fleet coordinator asks for `/compact` at the hard context band and keeps working, instead of
+  handing off to a fresh coordinator session. At the soft band it keeps its handoff current.
+
 ## 0.2.31
 
 - Seats dispatched off their model row are recorded, never blocked. A seat on a model other than its

@@ -43,6 +43,10 @@ exit 0 the **first reply** is its output: the program path, one line per issue w
 step 1 below with the program path it printed. One run per issue; the issue text is never copied
 into an objective.
 
+A run skill in coordinated mode arrives here with a program `stu-fleet program new --objective`
+wrote (one run, no check field): start at step 1 below with that path. The coordinator's context
+already holds the owner's conversation, so section 4 applies from the first reading.
+
 1. Run `stu-fleet program check <program path>`. Exit 0 is required. Anything else: stop and
    show its `BLOCKED` lines verbatim. An unreadable path is a stop too.
 2. Compare the program's `Merge lock:` line (absent means `on`) with `MERGE_LOCK` from
@@ -363,11 +367,15 @@ and every report you confirm with `--sent`, run `RUN_CTX_SOFT=120000 stu-ctx` an
 (`context: <n> tokens  [<band>]`):
 
 - `OK`: carry on.
-- `SOFT EXCEEDED - finish this unit, then hand off`: hand off to a fresh coordinator at the next
-  wave boundary (no supervisor mid-return).
+- `SOFT EXCEEDED - finish this unit, then hand off`: write the handoff (below) and rewrite it
+  after every later `board record`, so a compaction loses nothing. Carry on.
 - `HARD EXCEEDED - hand off now, mid-unit if necessary`, or exit 2 (the read failed, which counts
-  as the hard ceiling): hand off now.
+  as the hard ceiling): make the handoff current, then ask the owner in one line to run
+  `/compact`, and carry on working. Ask once; ask again only after another 100k tokens without a
+  compaction. Never stop the loop, end a turn on the ask, or hand the owner a command to start a
+  new session. After the compaction, reread the handoff and continue at "Startup", then `next`.
 
+A fresh coordinator session started from the handoff works too, for an owner who asks for one.
 The board is the resume state: a handoff names the program path, the supervisors still live
 (slug, agent id, nonce and session id each), and never stops one. Items you were carrying
 survive the handoff too ("When no run is live"). The next coordinator starts at "Startup", then `next`;

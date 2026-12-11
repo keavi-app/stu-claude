@@ -496,6 +496,17 @@ dependents (they go to the owner) and its cap does not count in a sum-of-caps bu
 `check: dropped by you` and is reported once, with no offer to start it. `requeue` refuses a run stopped at its check; use `checked --owner`. A check obeys `Stop at:` and the cycle budget like any dispatch. Checks never wait on each other, and verifier text is never
 written into an objective.
 
+## A one-run program from an existing objective (0.2.32)
+
+`stu-fleet program new --objective <path> [--lanes N] [--name NAME] [limit flags]` writes
+`RUN_HOME/runs/<run slug>-fleet/program.md` with one Runs line for an objective that already exists
+under `RUN_HOME/handoffs/` and has a scoreboard `Run state:`. The objective is never written, and the
+line has no `check:` field (the coordinator wrote the objective from a conversation, not from an
+issue). It refuses a finished objective, one another program's not-done run already holds, and any
+unreadable program (it cannot then rule out a second supervisor). The run skill's coordinated mode
+uses it: a `/stu:run` started in a session that already holds a conversation coordinates instead of
+supervising. The coordinator asks for `/compact` at the hard band rather than handing off.
+
 ## Merge hold and lock
 
 Stu serialises merges inside one supervisor. A fleet has several, merging into a base branch

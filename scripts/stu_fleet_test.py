@@ -3342,6 +3342,71 @@ echo OK
     check("a failed call leaves an existing empty run dir", (rc, os.path.isdir(keepdir)), (1, True))
 
 
+def test_program_new_objective():
+    home = os.path.join(PDIR, "objhome")
+    shutil.rmtree(home, ignore_errors=True)
+    hand = os.path.join(home, "handoffs")
+    os.makedirs(hand)
+    env = {"STU_FLEET_RUN_HOME": home, "STU_FLEET_OWNER": "pat",
+           "STU_CONFIG": os.path.join(PDIR, "no-such-stu.md"), "STU_FLEET_QUOTA_COMMAND": ""}
+
+    def new(*args, **extra):
+        return pfleet("program", "new", *args, extra=dict(env, **extra))
+
+    def obj(name, mode="plain", state="running", cap="6"):
+        return write(os.path.join(hand, "%s-objective.md" % name),
+                     "# Objective: %s\n\nWritten 2026-01-01. Mode: %s. Cycle cap: %s.\n\n"
+                     "## Rulings already given\n\n## Scoreboard\n\n%s" % (
+                         name, mode, cap, SB0.replace("Run state: running", "Run state: %s" % state)))
+    o = obj("2026-01-01-build")
+    rc, out, err = new("--objective", o)
+    pf = os.path.join(home, "runs", "2026-01-01-build-fleet", "program.md")
+    check("program new --objective writes a one-run program named after the run", (
+        rc, out[0], out[1]), (0, "program: " + pf, "2026-01-01-build: queued"))
+    text = open(pf).read()
+    check("its one Runs line names the objective, with no check field", [
+        l for l in text.splitlines() if l.startswith("- ")],
+        ["- 2026-01-01-build: %s | after: none | resources: none" % o])
+    check("the program passes program check and keeps the merge lock and defaults", (
+        pfleet("program", "check", pf, extra=env)[0], "Merge lock: off" in text,
+        "Disk floor: 60G (default)" in out), (0, True, True))
+    check("the objective is never written", open(o).read().count("Run state: running"), 1)
+    rc, out, err = pfleet("next", pf)
+    check("next takes the run straight to its start, with no issue check first", (
+        rc, out[0].split(" ")[:2] in (["start", "2026-01-01-build"], ["wait", "2026-01-01-build"]),
+        any(x.startswith("check ") for x in out)), (0, True, False))
+    rc, out, err = new("--objective", o, "--name", "again")
+    check("an objective a not-done program already runs is refused, nothing written", (
+        rc, os.path.exists(os.path.join(home, "runs", "again"))), (1, False))
+    rc, out, err = new("--objective", obj("2026-01-01-done", state="stopped \u2014 DONE: all merged"))
+    check("a finished objective is refused", (rc, os.path.exists(
+        os.path.join(home, "runs", "2026-01-01-done-fleet"))), (1, False))
+    bare = write(os.path.join(hand, "2026-01-01-bare-objective.md"), "# Objective\n\nCycle cap: 3.\n")
+    rc, out, err = new("--objective", bare)
+    check("an objective with no scoreboard Run state is refused", rc, 1)
+    elsewhere = write(os.path.join(PDIR, "2026-01-01-away-objective.md"), "x\n")
+    rc, out, err = new("--objective", elsewhere)
+    check("an objective outside the run home's handoffs is refused", rc, 1)
+    rc, out, err = new("--objective", os.path.join(hand, "2026-01-01-build.md"))
+    check("a path not ending -objective.md is a usage error", rc, 2)
+    rc, out, err = new("--objective", o, "--issues", "5", "--name", "both")
+    check("--objective with --issues is a usage error", rc, 2)
+    rc, out, err = new("--issues", "5", "--lanes", "2", "--name", "lanes")
+    check("--lanes without --objective is a usage error", rc, 2)
+    on = obj("2026-01-01-night", mode="overnight")
+    rc, out, err = new("--objective", on)
+    check("an overnight objective without --lanes fails program check and leaves nothing", (
+        rc, os.path.exists(os.path.join(home, "runs", "2026-01-01-night-fleet"))), (1, False))
+    rc, out, err = new("--objective", on, "--lanes", "2")
+    check("with --lanes it declares them", (rc, "| lanes: 2" in open(os.path.join(
+        home, "runs", "2026-01-01-night-fleet", "program.md")).read()), (0, True))
+    broken = os.path.join(home, "runs", "broken", "program.md")
+    os.makedirs(broken)
+    rc, out, err = new("--objective", obj("2026-01-01-later"))
+    check("an unreadable program refuses rather than risk a second supervisor", (
+        rc, os.path.exists(os.path.join(home, "runs", "2026-01-01-later-fleet"))), (1, False))
+
+
 for t in (test_no_file_means_no_hold, test_lock_take_basics, test_hold_refuses_take,
           test_hold_returns_holder_and_records_landing, test_release_landed_during_hold,
           test_stale_holder_released_on_the_forge, test_forge_unreachable_refuses,
@@ -3358,7 +3423,7 @@ for t in (test_no_file_means_no_hold, test_lock_take_basics, test_hold_refuses_t
           test_free_gb_without_a_config, test_set_limit_undo_on_error,
           test_quota_reading_fails, test_set_limit, test_quiet_report, test_quiet_report_asks, test_quiet_report_fixes, test_sweep_report, test_sweep_epics,
           test_check_states, test_check_verdicts, test_check_owner_go_and_drop, test_check_budget_and_holds, test_check_limits, test_check_report, test_check_idle,
-          test_program_new):
+          test_program_new, test_program_new_objective):
     t()
 
 if FAILURES:

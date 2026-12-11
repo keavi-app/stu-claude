@@ -23,6 +23,11 @@
                                         closed, missing, pull-request, duplicate and already-running
                                         issues get no run and an Excluded line; every file is created
                                         exclusively, a failure removes only what it created
+  stu-fleet program new --objective PATH [--lanes N] [--name NAME] [limit flags]
+                                        a one-run program (default name <run slug>-fleet) for an
+                                        objective already under RUN_HOME/handoffs/ with a scoreboard;
+                                        the objective is never written; refused when it is finished
+                                        or another program's not-done run holds it
   stu-fleet board show PROGRAM          print the board (a queued row for every run with none); under a
                                         queued run that `next` holds as fed, an indented
                                         `  wait: fed by <job> (<job state>)` line (display only)
@@ -1826,16 +1831,132 @@ def plain_create(path, text, created):
         f.write(text)
 
 
+def plain_header(given, owner, cfg):
+    """-> [(key, value, is_default)] for a program `program new` writes: the owner, draft settle,
+    the merge lock matching the config, then each limit (stated, or its marked default)."""
+    header = [("Owner", owner, False), ("Settle mode", "draft", False),
+              ("Merge lock", os.environ.get("STU_FLEET_MERGE_LOCK") or cfg.get("MERGE_LOCK") or "off", False)]
+    quota_default = bool(quota_command())
+    for flag, key, _rx, _shape in LIMIT_FLAGS:
+        if flag in given:
+            header.append((key, given[flag], False))
+        else:
+            dflt = dict(PLAIN_DEFAULTS).get(flag)
+            if flag == "quota":
+                dflt = dflt if quota_default else "none"
+            if dflt and not (flag == "fable"):
+                header.append((key, dflt, True))
+    return header
+
+
+def plain_write(ddir, ppath, text, objs, run_home):
+    """Create the objectives in `objs` and the program at `ppath`, each exclusively; a failure
+    removes only what this call created (and `ddir` only if this call made it)."""
+    if os.path.isdir(ddir) and os.listdir(ddir):
+        raise Fail(EXIT_INVALID, "%s already holds files; a new program there would inherit their "
+                                 "report and settle state; nothing was written (use --name)" % ddir)
+    made_dir = not os.path.exists(ddir)
+    created = []
+    try:
+        os.makedirs(ddir, exist_ok=True)
+        os.makedirs(os.path.join(run_home, "handoffs"), exist_ok=True)
+        for opath, otext in objs:
+            plain_create(opath, otext, created)
+        probs = parse_program(text)["problems"]
+        if probs:
+            raise Fail(EXIT_INVALID, "the program it would write fails program check: %s" % probs[0])
+        plain_create(ppath, text, created)
+        prog = load_program(ppath)
+        if need_valid(prog):
+            raise Fail(EXIT_INVALID, "the program it wrote fails program check; files removed")
+    except BaseException:
+        for p in created:  # only what this call created
+            try:
+                os.unlink(p)
+            except OSError:
+                pass
+        if made_dir:
+            try:
+                os.rmdir(ddir)  # only a directory this call created
+            except OSError:
+                pass
+        raise
+
+
+def program_new_objective(a, given, cfg, run_home, owner):
+    """program new --objective: a one-run program for an objective a coordinator already wrote
+    (the run skill's coordinated mode). The objective is read, never written."""
+    if "issues" in a:
+        raise Fail(EXIT_USAGE, "--objective and --issues cannot be given together")
+    opath = os.path.abspath(a["objective"])
+    base = os.path.basename(opath)
+    if not base.endswith("-objective.md"):
+        raise Fail(EXIT_USAGE, "--objective must name a file ending -objective.md, got %s" % base)
+    if os.path.realpath(os.path.dirname(opath)) != os.path.realpath(os.path.join(run_home, "handoffs")):
+        raise Fail(EXIT_INVALID, "%s is not under %s; a supervisor finds its objective there, so "
+                                 "nothing was written" % (opath, os.path.join(run_home, "handoffs")))
+    if not os.path.isfile(opath):
+        raise Fail(EXIT_INVALID, "objective %s does not exist; nothing was written" % opath)
+    slug = base[:-len("-objective.md")]
+    if not re.fullmatch(SLUG_RE, slug) or slug == "fleet":
+        raise Fail(EXIT_USAGE, "the objective's run slug %r is not a usable run slug" % slug)
+    lanes = a.get("lanes")
+    if lanes is not None and not re.fullmatch(r"[1-9][0-9]*", lanes):
+        raise Fail(EXIT_USAGE, "--lanes must be a positive integer, got %r" % lanes)
+    text = read_text(opath, "objective")
+    sb = text[text.index("## Scoreboard"):] if "## Scoreboard" in text else ""
+    st = re.search(r"(?m)^\s*Run state:\s*(.*)$", sb)
+    if not st:
+        raise Fail(EXIT_INVALID, "objective %s has no scoreboard Run state; write it before the "
+                                 "program (the run skill's Fresh run, steps 1 to 3)" % opath)
+    if re.match(r"stopped\s*(?:\u2014|--|-)?\s*DONE\b", st.group(1).strip(), re.I):
+        raise Fail(EXIT_INVALID, "objective %s is finished (%s); nothing to run" % (opath, st.group(1).strip()))
+    for path in sorted(glob.glob(os.path.join(run_home, "runs", "*", "program.md"))):
+        try:
+            prog = load_program(path)
+        except (Fail, OSError):  # fail closed: it may hold this objective live
+            raise Fail(EXIT_INVALID, "could not read %s, so whether it already runs %s is unknown; "
+                                     "nothing was written" % (path, opath))
+        board = {b["slug"]: b for b in effective_board(prog)}
+        for r in prog["runs"]:
+            if os.path.abspath(r["objective"]) == opath and board[r["slug"]]["state"] != "done":
+                raise Fail(EXIT_INVALID, "objective %s is already run by %s (board state %s); "
+                                         "nothing was written" % (opath, path, board[r["slug"]]["state"]))
+    name = a.get("name") or slug + "-fleet"
+    if not re.fullmatch(SLUG_RE, name):
+        raise Fail(EXIT_USAGE, "--name must be letters, digits, . _ -")
+    ddir = os.path.join(run_home, "runs", name)
+    ppath = os.path.join(ddir, "program.md")
+    header = plain_header(given, owner, cfg)
+    lines = ["# Fleet program: %s" % name] + ["%s: %s" % (k, v) for k, v, d in header]
+    lines += ["", "## Runs", "- %s: %s | after: none | resources: none%s" % (
+        slug, opath, " | lanes: %s" % lanes if lanes else "")]
+    plain_write(ddir, ppath, "\n".join(lines) + "\n", [], run_home)
+    print("program: %s" % ppath)
+    print("%s: queued" % slug)
+    for k, v, d in header:
+        print("%s: %s%s" % (k, v, " (default)" if d else ""))
+    return 0
+
+
 def program_new(a):
-    """program new: write a program, one objective per issue, from issue numbers and limits."""
+    """program new: write a program, one objective per issue, from issue numbers and limits; or,
+    with --objective, a one-run program for an objective that already exists."""
     import fleet_sweep
-    need(a, "issues")
+    if "objective" not in a:
+        need(a, "issues")
+        if "lanes" in a:
+            raise Fail(EXIT_USAGE, "--lanes goes with --objective only")
     given = {f[0]: normalize_limit(f[0], a[f[0]]) for f in LIMIT_FLAGS if f[0] in a}
-    nums = plain_issue_numbers(a["issues"])
     cfg = home_config(config_values())
     run_home = os.environ.get("STU_FLEET_RUN_HOME") or cfg.get("RUN_HOME")
-    slug = os.environ.get("STU_FLEET_GITHUB_REPO") or cfg.get("GITHUB_REPO")
     owner = os.environ.get("STU_FLEET_OWNER") or cfg.get("OWNER")
+    if "objective" in a:
+        if not (run_home and owner):
+            raise Fail(EXIT_ERROR, "program new needs a Stu config with a run home and an owner")
+        return program_new_objective(a, given, cfg, run_home, owner)
+    nums = plain_issue_numbers(a["issues"])
+    slug = os.environ.get("STU_FLEET_GITHUB_REPO") or cfg.get("GITHUB_REPO")
     if not (run_home and slug and owner):
         raise Fail(EXIT_ERROR, "program new needs a Stu config with a run home, a GitHub repo and an owner")
     name = a.get("name") or plain_name(list(dict.fromkeys(nums)))
@@ -1872,18 +1993,7 @@ def program_new(a):
     today = stamp()[:10]
     ddir = os.path.join(run_home, "runs", name)
     ppath = os.path.join(ddir, "program.md")
-    header = [("Owner", owner, False), ("Settle mode", "draft", False),
-              ("Merge lock", os.environ.get("STU_FLEET_MERGE_LOCK") or cfg.get("MERGE_LOCK") or "off", False)]
-    quota_default = bool(quota_command())
-    for flag, key, _rx, _shape in LIMIT_FLAGS:
-        if flag in given:
-            header.append((key, given[flag], False))
-        else:
-            dflt = dict(PLAIN_DEFAULTS).get(flag)
-            if flag == "quota":
-                dflt = dflt if quota_default else "none"
-            if dflt and not (flag == "fable"):
-                header.append((key, dflt, True))
+    header = plain_header(given, owner, cfg)
     lines = ["# Fleet program: %s" % name] + [
         "%s: %s" % (k, v) for k, v, d in header]
     lines += ["", "## Runs"]
@@ -1901,35 +2011,7 @@ def program_new(a):
             raise Fail(EXIT_INVALID, "%s already exists: that issue already has an objective dated "
                                      "today, and the same issue cannot get a second objective the "
                                      "same day; nothing was written" % opath)
-    if os.path.isdir(ddir) and os.listdir(ddir):
-        raise Fail(EXIT_INVALID, "%s already holds files; a new program there would inherit their "
-                                 "report and settle state; nothing was written (use --name)" % ddir)
-    made_dir = not os.path.exists(ddir)
-    created = []
-    try:
-        os.makedirs(ddir, exist_ok=True)
-        os.makedirs(os.path.join(run_home, "handoffs"), exist_ok=True)
-        for opath, otext in objs:
-            plain_create(opath, otext, created)
-        probs = parse_program(text)["problems"]
-        if probs:
-            raise Fail(EXIT_INVALID, "the program it would write fails program check: %s" % probs[0])
-        plain_create(ppath, text, created)
-        prog = load_program(ppath)
-        if need_valid(prog):
-            raise Fail(EXIT_INVALID, "the program it wrote fails program check; files removed")
-    except BaseException:
-        for p in created:  # only what this call created
-            try:
-                os.unlink(p)
-            except OSError:
-                pass
-        if made_dir:
-            try:
-                os.rmdir(ddir)  # only a directory this call created
-            except OSError:
-                pass
-        raise
+    plain_write(ddir, ppath, text, objs, run_home)
     print("program: %s" % ppath)
     for n, title in runs:
         print('#%d "%s": checking' % (n, title))
@@ -4014,7 +4096,7 @@ def cmd_ask(sub, a):
 # ---- command line -----------------------------------------------------------------------
 
 SPEC = {
-    ("program", "new"): (("issues", "name", "quota", "fable", "models", "disk"), ()),
+    ("program", "new"): (("issues", "objective", "lanes", "name", "quota", "fable", "models", "disk"), ()),
     ("hold", "set"): (("reason",), ()),
     ("hold", "clear"): ((), ()),
     ("hold", "status"): ((), ()),
@@ -4054,7 +4136,7 @@ PROGRAM_SPEC = {
     ("ask", "close"): (("id",), ()),
 }
 USAGE = ("usage: stu-fleet hold set|clear|status | lock take|release|status|arm|merge-at [flags] | "
-         "program check P | program new --issues N,N [--name NAME] [--quota N%|none] [--fable N%|none] [--models LINE] [--disk NG|none] | board show|launch|record|requeue|idle|relaunch|check-start|checked|judgment|judged|verdict|draft|settled|set-cap|set-budget|set-limit P [flags] | spend P | actuals P | next P | "
+         "program check P | program new --issues N,N|--objective PATH [--lanes N] [--name NAME] [--quota N%|none] [--fable N%|none] [--models LINE] [--disk NG|none] | board show|launch|record|requeue|idle|relaunch|check-start|checked|judgment|judged|verdict|draft|settled|set-cap|set-budget|set-limit P [flags] | spend P | actuals P | next P | "
          "brief P | answer P --line TEXT | report P [--open] [--hold-briefs] [--sent ID] | sweep P | "
          "ask add P --key K [--title T] --file F | ask close P --id Q<n>")
 
