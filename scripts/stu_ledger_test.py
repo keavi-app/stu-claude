@@ -31,7 +31,7 @@ FAKE_KATA = textwrap.dedent('''\
     if os.environ.get("FAKE_KATA_DOWN"):
         err("unavailable", "daemon_unavailable", "daemon unavailable", 7)
     if os.environ.get("FAKE_KATA_GARBAGE"):
-        print("panic: something odd")
+        print(os.environ.get("FAKE_KATA_GARBAGE_OUT", "panic: something odd"))
         sys.exit(int(os.environ["FAKE_KATA_GARBAGE"]))
     cmd = argv[0]
     def opt(name):
@@ -206,6 +206,10 @@ def test_kata_failures():
                                extra_env={"FAKE_KATA_GARBAGE": code})
             check("an ambiguous kata answer (exit %s) fails and writes nothing" % code,
                   (rc, out, len(e.files())), (6, "", 1))
+        rc, out, err = e.run("add", "--title", "Non-object", stdin="body",
+                             extra_env={"FAKE_KATA_GARBAGE": "1", "FAKE_KATA_GARBAGE_OUT": "[]"})
+        check("non-object JSON from kata is exit 6, not a traceback",
+              (rc, "Traceback" in err, len(e.files())), (6, False, 1))
         rc, out, _ = e.run("add", "--title", "Seen with no kata", stdin="body",
                            extra_env={"STU_KATA_BIN": os.path.join(tmp, "missing")})
         check("a missing kata falls back to a file", (rc, len(e.files())), (0, 2))
@@ -224,6 +228,14 @@ def test_kata_failures():
                       (rc, out, "cannot read the ledger inbox" in err), (6, "", True))
             finally:
                 os.chmod(e.inbox, 0o755)
+            parent = os.path.dirname(e.inbox)
+            os.chmod(parent, 0)
+            try:
+                rc, out, err = e.run("count", backend="files")
+                check("an inbox under an untraversable parent fails closed, never zero",
+                      (rc, out), (6, ""))
+            finally:
+                os.chmod(parent, 0o755)
 
 
 def test_config_resolution():

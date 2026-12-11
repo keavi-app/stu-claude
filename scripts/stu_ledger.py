@@ -109,11 +109,13 @@ def files_add(inbox, title, body, now=None):
 def files_entries(inbox):
     """Entry files in the inbox, oldest name first. A missing inbox is empty; one that exists
     but cannot be read raises, so a count is never a silent zero."""
-    if not inbox or not os.path.exists(inbox):
+    if not inbox:
         return []
     try:
         names = sorted(n for n in os.listdir(inbox) if n.endswith(".md") and not n.startswith(".")
                        and n.upper() != "README.MD" and os.path.isfile(os.path.join(inbox, n)))
+    except FileNotFoundError:
+        return []
     except OSError as e:
         raise Fail(EXIT_BACKEND, "cannot read the ledger inbox %s: %s" % (inbox, e))
     return [os.path.join(inbox, n) for n in names]
@@ -168,8 +170,9 @@ def kata(project, argv, stdin=None, seat=None):
 
 
 def kata_error(code, data):
-    err = (data or {}).get("error") or {}
-    return "kata exit %d: %s" % (code, err.get("message") or "no parseable output")
+    err = data.get("error") if isinstance(data, dict) else None
+    msg = err.get("message") if isinstance(err, dict) else None
+    return "kata exit %d: %s" % (code, msg or "no parseable answer")
 
 
 def kata_ref(project, issue):

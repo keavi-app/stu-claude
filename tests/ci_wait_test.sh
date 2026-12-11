@@ -318,6 +318,15 @@ run_case ledger_kata_duplicate "CI: FLAKY_RERUN_PASSED" CI_TRIAGE_COMMAND="$T/t-
     && [ ! -d "$T/rhk/ledger-inbox" ]; } \
   && pass "ledger_kata_duplicate: noted on the existing entry, no file" || bad "ledger_kata_duplicate"
 
+# A refused or ambiguous kata answer (stu-ledger exit 6) writes no fallback file: kata may hold it.
+printf '#!/bin/sh\ncat >/dev/null; exit 6\n' > "$T/refusing-ledger"; chmod +x "$T/refusing-ledger"; rm -rf "$T/rhk"
+red_fx
+fx_put "api repos/$SL/commits/aaa/check-runs" "[$(runs_resp "$FAILRUN"),$(runs_resp "$(cr ci success 2 "$(run_url 200 2)")")]"
+put_run 200 aaa "$(job ci success)"; fx_put "run rerun 200" '{"rc":0,"stdout":""}'
+run_case ledger_kata_refused "CI: FLAKY_RERUN_PASSED" CI_TRIAGE_COMMAND="$T/t-flaky" \
+  STU_ENV_CMD="$T/kata-stu-env" FAKE_RUN_HOME="$T/rhk" STU_LEDGER_CMD="$T/refusing-ledger" -- --timeout 20
+[ ! -d "$T/rhk/ledger-inbox" ] && pass "ledger_kata_refused: no fallback file" || bad "ledger_kata_refused"
+
 # ---- new: row-selection exit-code table (stu-env rows / plain) ----
 cat > "$T/rc-stu-env" <<'FAKE'
 #!/bin/sh
