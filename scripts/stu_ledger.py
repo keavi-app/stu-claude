@@ -242,6 +242,12 @@ def move_file(path, sub):
     return target
 
 
+def record_outcome(path, line):
+    """Append the review's outcome to a moved fallback file, so the reason is kept with it."""
+    with open(path, "a") as fh:
+        fh.write("\n---\n%s %s\n" % (datetime.date.today().isoformat(), line))
+
+
 def close(project, ref, argv):
     code, data = kata(project, ["close", short(ref)] + argv)
     if code != 0:
@@ -356,7 +362,7 @@ def cmd_drop(args, backend, inbox, project):
         raise Fail(EXIT_USAGE, "drop --message needs at least %d characters: say why" % DROP_MIN)
     path = file_ref(inbox, args.ref)
     if path:
-        move_file(path, "dropped")
+        record_outcome(move_file(path, "dropped"), "Dropped at ledger review: " + args.message)
     else:
         close(project, args.ref, ["--wontfix", "-m", args.message])
     print("LEDGER: %s dropped" % args.ref)
@@ -370,7 +376,7 @@ def cmd_promote(args, backend, inbox, project):
         raise Fail(EXIT_USAGE, "promote --message needs at least %d characters" % DONE_MIN)
     path = file_ref(inbox, args.ref)
     if path:
-        move_file(path, "promoted")
+        record_outcome(move_file(path, "promoted"), "Promoted to %s: %s" % (args.issue, msg))
     else:
         close(project, args.ref, ["--done", "-m", msg, "--evidence", "external:" + args.issue])
     print("LEDGER: %s promoted to %s" % (args.ref, args.issue))

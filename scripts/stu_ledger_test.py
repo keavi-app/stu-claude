@@ -226,8 +226,9 @@ def test_kata_failures():
         paths = [r for r in rows if r.startswith("/")]
         check("list shows the fallback files as paths", len(paths), 2)
         rc, out, _ = e.run("drop", paths[0], "-m", "Dropped at review: written while kata was down and already fixed on main.")
-        check("drop moves a fallback file to dropped/", (rc, os.path.isfile(os.path.join(
-            e.inbox, "dropped", os.path.basename(paths[0])))), (0, True))
+        moved = os.path.join(e.inbox, "dropped", os.path.basename(paths[0]))
+        check("drop moves a fallback file to dropped/ and keeps the reason",
+              (rc, os.path.isfile(moved) and "already fixed on main" in open(moved).read()), (0, True))
         os.makedirs(os.path.join(e.inbox, "imported"), exist_ok=True)
         open(os.path.join(e.inbox, "imported", os.path.basename(paths[1])), "w").write("older")
         rc, out, _ = e.run("keep", paths[1], "-m", "Still real; recorded in kata so the next review counts it.")
