@@ -79,28 +79,36 @@ coordinator does for a program of one run.
    - **Resume** (a handoff path, or no argument): find the objective as Resume step 1 does. No
      objective file is `BLOCKED: condition 11`, as there.
 3. Run `stu-fleet program new --objective <objective path>` with any limit the owner stated
-   (`--quota`, `--fable`, `--models`, `--disk`, as the fleet skill's plain-words start takes them;
-   with `overnight`, also `--lanes <n>`). Exit 0 prints the program path first. Two refusals have
+   (`--quota`, `--fable`, `--models`, `--disk`, as the fleet skill's plain-words start takes them).
+   With `overnight`, the objective's header says `Mode: overnight` and is written as
+   `overnight.md` says, and you pass `--lanes <n>`, `n` being the number of `Lane:` blocks it
+   holds; without it, `Mode: plain` and no `--lanes`. `program check` refuses any other pairing. Exit 0 prints the program path first. Two refusals have
    a way on:
    - **Another program already runs this objective.** If this session launched that program's
      supervisor earlier in this conversation, carry on coordinating it. Otherwise read that
      program's coordinator handoff, `RUN_HOME/runs/<program name>/coordinator-handoff.md`, and
      resume as the fleet skill's "4. Context and handoff" says, with its live supervisors' agent
-     ids and nonces. No such file: stop with one line saying another coordinator holds that
+     ids and nonces (none listed: follow the fleet skill from "1. Startup" with that program,
+     whose `next` launches the queued run). No such file: stop with one line saying another coordinator holds that
      program and this session cannot find its live supervisors, and do nothing else. Never
      start a supervisor for it yourself.
    - **The program directory already holds files** (a finished earlier program for the same
      objective): run it again with `--name <run slug>-fleet-<n>`, the first unused `n`.
 
    Any other nonzero exit: show its lines verbatim and stop.
-4. Load `${CLAUDE_PLUGIN_ROOT}/skills/fleet/SKILL.md` and follow it from "1. Startup", step 1,
+4. Write the coordinator handoff at once (the fleet skill's "4. Context and handoff": the program
+   path, no live supervisors yet), so a session that dies before the first launch leaves a
+   program the next one can adopt.
+5. Load `${CLAUDE_PLUGIN_ROOT}/skills/fleet/SKILL.md` and follow it from "1. Startup", step 1,
    with that program path. From here the fleet skill is the contract: it launches the
    supervisor, settles a stopped run with a settler seat and brings the owner only what the
    settle skill reserves for them, relaunches, and manages this session's context ("4. Context
    and handoff").
 
-Never print a `/stu:run` or `/stu:settle` line for the owner to paste in a coordinated run: the
-fleet skill's loop does both. On a runtime with no fleet binding (Codex), there is no coordinated
+Never end a turn on a `/stu:run` or `/stu:settle` line for the owner to paste in a coordinated
+run: the fleet skill's loop launches and settles. The only such lines are the ones the fleet skill
+itself puts into a numbered ask (a `BLOCKED` settler, a `board draft` or `board settled` refusal),
+and the loop keeps running while that ask is open. On a runtime with no fleet binding (Codex), there is no coordinated
 mode; the run proceeds as an ordinary unsupervised run.
 
 ## Startup, in ONE message

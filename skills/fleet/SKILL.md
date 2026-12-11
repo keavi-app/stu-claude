@@ -310,7 +310,8 @@ live agent: stop it (operation 5) and retry.
   `running` objective): give the owner the printed line and leave the run in `settle`. Never
   requeue it on your own.
 - You never write the objective or the scoreboard, and you never perform a `SCOREBOARD-TODO`
-  yourself: `board settled` does.
+  yourself: `board settled` does. (A run skill in coordinated mode writes its objective once,
+  before the program exists; after that it is the coordinator and this rule applies.)
 - `owner <slug> — <stop>` from the board: a stop that goes straight to the owner (conditions 4,
   7, 8, 9 and 11 of the run skill, or a wait on a merge, tag or approval). Send it to the owner
   as it is. Never relaunch it and never settle around it.
