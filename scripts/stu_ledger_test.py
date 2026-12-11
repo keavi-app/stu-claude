@@ -231,11 +231,16 @@ def test_kata_failures():
               (rc, os.path.isfile(moved) and "already fixed on main" in open(moved).read()), (0, True))
         os.makedirs(os.path.join(e.inbox, "imported"), exist_ok=True)
         open(os.path.join(e.inbox, "imported", os.path.basename(paths[1])), "w").write("older")
-        os.chmod(paths[1], 0o444)
         if os.geteuid() != 0:
-            rc, out, err = e.run("drop", paths[1], "-m", "Dropped at review: read-only file, so the outcome cannot be recorded here.")
-            check("an outcome that cannot be written leaves the entry open", (rc, os.path.isfile(paths[1])), (6, True))
-        os.chmod(paths[1], 0o644)
+            before = open(paths[1]).read()
+            os.makedirs(os.path.join(e.inbox, "dropped"), exist_ok=True)
+            os.chmod(os.path.join(e.inbox, "dropped"), 0o555)
+            try:
+                rc, out, err = e.run("drop", paths[1], "-m", "Dropped at review: the archive folder refuses writes in this test case.")
+                check("an archive that cannot be written leaves the entry open and unmodified",
+                      (rc, open(paths[1]).read() == before), (6, True))
+            finally:
+                os.chmod(os.path.join(e.inbox, "dropped"), 0o755)
         outside = os.path.join(e.tmp, "outside.md")
         open(outside, "w").write("not ledger")
         link = os.path.join(e.inbox, "2026-01-01-0000-link.md")

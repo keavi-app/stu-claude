@@ -244,16 +244,37 @@ def move_file(path, sub):
     return target
 
 
-def record_outcome(path, line):
-    """Append the review's outcome to a fallback file before it moves, so the reason travels
-    with it. Failing to write leaves the entry in the inbox, still open and reviewable."""
+def archive(path, sub, line):
+    """Move a reviewed fallback file into inbox/<sub>/ with the outcome appended, all or
+    nothing: the new file is written in full first, and the original is removed only after
+    it exists. Any failure leaves the original entry untouched, open and reviewable."""
+    dest = os.path.join(os.path.dirname(path), sub)
+    stem, ext = os.path.splitext(os.path.basename(path))
+    tmp = target = None
     try:
-        fd = os.open(path, os.O_WRONLY | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0))
-        with os.fdopen(fd, "a") as fh:
-            fh.write("\n---\n%s %s\n" % (datetime.date.today().isoformat(), line))
+        os.makedirs(dest, exist_ok=True)
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        with os.fdopen(fd, errors="replace") as fh:
+            text = fh.read()
+        target, n = os.path.join(dest, stem + ext), 2
+        while os.path.lexists(target):
+            target, n = os.path.join(dest, "%s-%d%s" % (stem, n, ext)), n + 1
+        tmp = os.path.join(dest, ".%s.tmp" % os.path.basename(target))
+        with open(tmp, "x") as fh:
+            fh.write(text.rstrip("\n") + "\n\n---\n%s %s\n"
+                     % (datetime.date.today().isoformat(), line))
+        os.rename(tmp, target)
+        tmp = None
+        os.remove(path)
     except OSError as e:
-        raise Fail(EXIT_BACKEND, "cannot record the outcome in %s (%s); the entry stays open"
-                   % (path, e))
+        for leftover in (tmp, target if os.path.exists(path) else None):
+            if leftover:
+                try:
+                    os.remove(leftover)
+                except OSError:
+                    pass
+        raise Fail(EXIT_BACKEND, "cannot archive %s (%s); the entry stays open" % (path, e))
+    return target
 
 
 def close(project, ref, argv):
@@ -370,8 +391,7 @@ def cmd_drop(args, backend, inbox, project):
         raise Fail(EXIT_USAGE, "drop --message needs at least %d characters: say why" % DROP_MIN)
     path = file_ref(inbox, args.ref)
     if path:
-        record_outcome(path, "Dropped at ledger review: " + args.message)
-        move_file(path, "dropped")
+        archive(path, "dropped", "Dropped at ledger review: " + args.message)
     else:
         close(project, args.ref, ["--wontfix", "-m", args.message])
     print("LEDGER: %s dropped" % args.ref)
@@ -385,8 +405,7 @@ def cmd_promote(args, backend, inbox, project):
         raise Fail(EXIT_USAGE, "promote --message needs at least %d characters" % DONE_MIN)
     path = file_ref(inbox, args.ref)
     if path:
-        record_outcome(path, "Promoted to %s: %s" % (args.issue, msg))
-        move_file(path, "promoted")
+        archive(path, "promoted", "Promoted to %s: %s" % (args.issue, msg))
     else:
         close(project, args.ref, ["--done", "-m", msg, "--evidence", "external:" + args.issue])
     print("LEDGER: %s promoted to %s" % (args.ref, args.issue))
