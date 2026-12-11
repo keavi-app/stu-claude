@@ -869,3 +869,34 @@ every sub-issue is closed, nothing moved for 6 hours (so it never races a sessio
 sub-issues) and nobody marked it `keep-open`; it comments before closing so a close is never silent,
 and a read that cannot be completed closes nothing. Unfiled issues are only reported, because choosing
 an epic is a judgment.
+
+## A run started mid-conversation is coordinated (2026-12-11)
+
+`/stu:run` assumed it was the first thing in a fresh session. Owners kept starting it at the end of
+a long design conversation instead, because that conversation is where the decision to build was
+made and where the context that helps settle the run lives. In one such session the context was
+already about 367k tokens when the run began, well past the 200k hard band, so the supervisor
+wrote the objective and stopped without dispatching anything. After a compaction it ran three
+cycles, settled, and stopped again at 166k (the 160k soft band, which also trips whenever the owner
+is in the session). Each stop ended with a `/stu:run` or `/stu:settle` line for the owner to paste
+into a new session, and the owner said, twice, that they wanted the session to keep orchestrating
+and ask for a compaction rather than stop. The same owner's fleet sessions, which never supervise
+in the main session, ran larger for days without that friction.
+
+So the mode follows from where the run starts, not from what the owner types. A run started in a
+session that already holds a conversation writes its objective (carrying what the conversation
+decided, since nothing below the coordinator sees the conversation) and becomes the coordinator of
+a one-run fleet program: `stu-fleet program new --objective` writes it, and the fleet skill
+launches, settles, relaunches and reports exactly as for any program. Reusing the fleet keeps one
+coordinator contract rather than two. `program new --objective` compares objectives by resolved file
+and fails closed on an unreadable program, or an invalid one that names the objective, because it
+cannot then rule out a second supervisor on the same unit list. The coordinator handoff now has a
+fixed path in the program's directory, so a session that finds the program already running can
+resume its live supervisors instead of coordinating blind.
+
+The fleet coordinator's own context rule changes with it. Handing off to a fresh coordinator at the
+soft band was the same ask the owner kept refusing; Claude Code compacts in place, and the board
+plus a current handoff is everything a compacted coordinator needs. At the soft band the
+coordinator now keeps the handoff current; at the hard band it asks once for `/compact` and keeps
+working.
+

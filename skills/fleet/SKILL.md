@@ -43,6 +43,10 @@ exit 0 the **first reply** is its output: the program path, one line per issue w
 step 1 below with the program path it printed. One run per issue; the issue text is never copied
 into an objective.
 
+A run skill in coordinated mode arrives here with a program `stu-fleet program new --objective`
+wrote (one run, no check field): start at step 1 below with that path. The coordinator's context
+already holds the owner's conversation, so section 4 applies from the first reading.
+
 1. Run `stu-fleet program check <program path>`. Exit 0 is required. Anything else: stop and
    show its `BLOCKED` lines verbatim. An unreadable path is a stop too.
 2. Compare the program's `Merge lock:` line (absent means `on`) with `MERGE_LOCK` from
@@ -306,7 +310,8 @@ live agent: stop it (operation 5) and retry.
   `running` objective): give the owner the printed line and leave the run in `settle`. Never
   requeue it on your own.
 - You never write the objective or the scoreboard, and you never perform a `SCOREBOARD-TODO`
-  yourself: `board settled` does.
+  yourself: `board settled` does. (A run skill in coordinated mode writes its objective once,
+  before the program exists; after that it is the coordinator and this rule applies.)
 - `owner <slug> — <stop>` from the board: a stop that goes straight to the owner (conditions 4,
   7, 8, 9 and 11 of the run skill, or a wait on a merge, tag or approval). Send it to the owner
   as it is. Never relaunch it and never settle around it.
@@ -363,18 +368,28 @@ and every report you confirm with `--sent`, run `RUN_CTX_SOFT=120000 stu-ctx` an
 (`context: <n> tokens  [<band>]`):
 
 - `OK`: carry on.
-- `SOFT EXCEEDED - finish this unit, then hand off`: hand off to a fresh coordinator at the next
-  wave boundary (no supervisor mid-return).
+- `SOFT EXCEEDED - finish this unit, then hand off`: make sure the handoff (below) is current.
+  Carry on.
 - `HARD EXCEEDED - hand off now, mid-unit if necessary`, or exit 2 (the read failed, which counts
-  as the hard ceiling): hand off now.
+  as the hard ceiling): make the handoff current, then ask the owner in one line to run
+  `/compact`, and carry on working. Ask once; ask again only after another 100k tokens without a
+  compaction. Never stop the loop, end a turn on the ask, or hand the owner a command to start a
+  new session. After the compaction, reread the handoff and continue at "Startup", then `next`.
 
-The board is the resume state: a handoff names the program path, the supervisors still live
+A fresh coordinator session started from the handoff works too, for an owner who asks for one.
+The board is the resume state. The handoff is always written to
+`RUN_HOME/runs/<program name>/coordinator-handoff.md`, overwritten whole each time, so another
+session can find it from the program alone. Rewrite it in the same message as every `stu-fleet board`
+command that changes a run's state (launch, relaunch, record, idle, settled, requeue), so a
+compaction or a dead session loses nothing. On resume the board wins: only a run the board shows
+`live` has a live supervisor, and a handoff entry for any other run is stale and ignored. It names the program path, the supervisors still live
 (slug, agent id, nonce and session id each), and never stops one. Items you were carrying
 survive the handoff too ("When no run is live"). The next coordinator starts at "Startup", then `next`;
 for each live supervisor it re-arms one deadline (operation 3) and checks it is still alive
 (operation 4). An inherited supervisor sends no completion notice to this session, so when its
 tree reads finished (`stu-tree --root <agent id>` searches every session, so it finds one
-launched from a previous coordinator's session; exit 1 means finished), read
+launched from a previous coordinator's session; exit 1 means finished; when the handoff lacks
+its agent id, `stu-tree --nonce <the board's nonce>` finds it the same way), read
 `<run-dir>/supervisor-return.txt` and record it as in section 2.
 
 **When no run is live,** work through the handoff's carried items in order. Dispatch any item

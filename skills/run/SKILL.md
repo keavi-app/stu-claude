@@ -1,6 +1,6 @@
 ---
 name: run
-description: Use when the owner starts a long autonomous session — /stu:run <handoff path | issue# | objective> [overnight]. Turns the main session into a blind supervisor that dispatches orchestrators and holds a unit-ID scoreboard, instead of doing the work itself. Also use when resuming such a run from a handoff.
+description: Use when the owner starts a long autonomous session — /stu:run <handoff path | issue# | objective> [overnight]. Turns the main session into a blind supervisor that dispatches orchestrators and holds a unit-ID scoreboard, instead of doing the work itself. Also use when resuming such a run from a handoff, and when the owner, at the end of a design or planning conversation, says to proceed with implementation using stu: then the session coordinates one background supervisor rather than supervising itself.
 allowed-tools:
   - Agent
   - SendMessage
@@ -54,6 +54,64 @@ things differ:
    to that fixed path in the run folder first; the coordinator archives that file with `cp`), and return it as the last lines of your message with nothing
    after. For condition 10 the final message says "the coordinator relaunches with a fresh cap
    if the fleet budget allows", never "raise the cap": the cap is not the owner's to raise there.
+
+## Coordinated mode
+
+A run is **coordinated** when it is not supervised and this session already held a conversation
+before `/stu:run` was invoked: owner turns before it, a compaction summary, or the owner asking in
+their own words to proceed with stu at the end of a design or planning discussion. A session whose
+first owner message is the `/stu:run` line is not coordinated, and everything below this section
+applies unchanged. Why: design-rationale.md, "A run started mid-conversation is coordinated".
+
+You do not supervise here. This session's context already holds the conversation, so the budgets
+below would stop the run at once, and the owner is in the session. You become the run's
+**coordinator**: one background `stu:supervisor` runs the work, and you do what a fleet
+coordinator does for a program of one run.
+
+1. Run `stu-env` (as in Startup). Nothing else from Startup: the supervisor runs those checks.
+2. Find or write the objective:
+   - **Fresh** (issue number or free text): do the Fresh run's steps 1 to 3 below (objective,
+     unit list, scoreboard seeded `Run state: running`), with a `Cycle cap:` in its header. Put
+     into it everything from the conversation the run needs: the decisions taken, the spec or
+     design paths, what is out of scope, and the owner's rulings under `## Rulings already
+     given`. The supervisor and every agent below it see only that file, never this
+     conversation. Dispatch nothing yourself.
+   - **Resume** (a handoff path, or no argument): find the objective as Resume step 1 does. No
+     objective file is `BLOCKED: condition 11`, as there.
+3. Run `stu-fleet program new --objective <objective path>` with any limit the owner stated
+   (`--quota`, `--fable`, `--models`, `--disk`, as the fleet skill's plain-words start takes them).
+   With `overnight`, the objective's header says `Mode: overnight` and is written as
+   `overnight.md` says, and you pass `--lanes <n>`, `n` being the number of `Lane:` blocks it
+   holds; without it, `Mode: plain` and no `--lanes`. `program check` refuses any other pairing. Exit 0 prints the program path first. Two refusals have
+   a way on:
+   - **Another program already runs this objective.** If this session launched that program's
+     supervisor earlier in this conversation, carry on coordinating it. Otherwise read that
+     program's coordinator handoff, `RUN_HOME/runs/<program name>/coordinator-handoff.md`, and
+     resume as the fleet skill's "4. Context and handoff" says, with its live supervisors' agent
+     ids and nonces. When it lists none but the board shows the run `live`, find that supervisor
+     by the board's nonce, as the fleet skill's section 4 finds an inherited one, before
+     anything else; when the board shows no live run, follow the fleet skill from "1. Startup" with that
+     program, whose `next` launches the queued run. No such file: stop with one line saying another coordinator holds that
+     program and this session cannot find its live supervisors, and do nothing else. Never
+     start a supervisor for it yourself.
+   - **The program directory already holds files** (a finished earlier program for the same
+     objective): run it again with `--name <run slug>-fleet-<n>`, the first unused `n`.
+
+   Any other nonzero exit: show its lines verbatim and stop.
+4. Write the coordinator handoff at once (the fleet skill's "4. Context and handoff": the program
+   path, no live supervisors yet), so a session that dies before the first launch leaves a
+   program the next one can adopt.
+5. Load `${CLAUDE_PLUGIN_ROOT}/skills/fleet/SKILL.md` and follow it from "1. Startup", step 1,
+   with that program path. From here the fleet skill is the contract: it launches the
+   supervisor, settles a stopped run with a settler seat and brings the owner only what the
+   settle skill reserves for them, relaunches, and manages this session's context ("4. Context
+   and handoff").
+
+Never end a turn on a `/stu:run` or `/stu:settle` line for the owner to paste in a coordinated
+run: the fleet skill's loop launches and settles. The only such lines are the ones the fleet skill
+itself puts into a numbered ask (a `BLOCKED` settler, a `board draft` or `board settled` refusal),
+and the loop keeps running while that ask is open. On a runtime with no fleet binding (Codex), there is no coordinated
+mode; the run proceeds as an ordinary unsupervised run.
 
 ## Startup, in ONE message
 
@@ -920,7 +978,7 @@ does, and is checked like any other.
 An objective that was written for you and has never run (no handoff for its slug, `Cycles used:
 0/<cap>`) is a fresh run too: its unit list already exists, so you start at step 4 and dispatch
 cycle 1 with `HANDOFF: NONE`. A fleet's `program new` writes such objectives, after its own
-`stu:verifier` check of each issue.
+`stu:verifier` check of each issue, and so does a coordinator in coordinated mode.
 
 ### Stamp every orchestrator dispatch with `SUPERVISED:`
 
