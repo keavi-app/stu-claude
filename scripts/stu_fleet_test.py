@@ -3412,8 +3412,11 @@ def test_program_new_objective():
     rc, out, err = new("--objective", o2)
     check("a program that names the objective but fails program check refuses", (
         rc, os.path.exists(os.path.join(home, "runs", "2026-01-01-other-fleet"))), (1, False))
-    rc, out, err = new("--objective", obj("2026-01-01-free"))
-    check("an invalid program that does not name the objective does not block it", rc, 0)
+    of = obj("2026-01-01-free")
+    with open(bad, "a") as f:
+        f.write("\n## Machine limits\nsee also %s\n" % of)
+    rc, out, err = new("--objective", of)
+    check("an invalid program that only mentions the objective outside Runs does not block it", rc, 0)
     os.remove(bad)
     broken = os.path.join(home, "runs", "broken", "program.md")
     os.makedirs(broken)

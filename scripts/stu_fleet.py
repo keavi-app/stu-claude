@@ -1922,8 +1922,11 @@ def program_new_objective(a, given, cfg, run_home, owner):
         except Fail:
             raise Fail(EXIT_INVALID, "could not read %s, so whether it already runs %s is unknown; "
                                      "nothing was written" % (path, opath))
-        cands = re.findall(r"(?m)^\s*-\s*[^:\n]+:\s*(/[^|\n]*?)\s*(?:\||$)", raw)
-        cands += re.findall(r"(/[^\s|]*\.md)", raw)
+        # only the `## Runs` section can hold a run, malformed lines there included
+        runs = re.search(r"(?ms)^##\s+Runs\s*$(.*?)(?=^##\s|\Z)", raw)
+        runs = runs.group(1) if runs else ""
+        cands = re.findall(r"(?m)^\s*-\s*[^:\n]+:\s*(/[^|\n]*?)\s*(?:\||$)", runs)
+        cands += re.findall(r"(/[^\s|]*\.md)", runs)
         if not any(os.path.realpath(c) == real for c in cands):
             continue
         prog = parse_program(raw)
