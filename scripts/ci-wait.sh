@@ -350,11 +350,20 @@ rerun_body() {
 record_rerun() {
   # > ledger_backend: kata (experimental) records the rerun through stu-ledger; files, the
   # > default, writes the same file it always has.
+  # > A look-alike (an earlier rerun on this PR) gets this rerun as a note, never a second entry.
   if [ "$(se LEDGER_BACKEND)" = kata ]; then
-    local got
+    local got rc dup
     got=$(rerun_body "$@" | "$LEDGER_CMD" add --backend kata --inbox "$LEDGER" --seat stu-ci-wait \
-      --title "ci-wait reran failed jobs on PR #$PR" --key "ci-wait-rerun-$REPO-$PR-$2" 2>/dev/null) \
-      && { say "recorded rerun: ${got#LEDGER: }"; return 0; }
+      --title "ci-wait reran failed jobs on PR #$PR" --key "ci-wait-rerun-$REPO-$PR-$2" 2>/dev/null)
+    rc=$?
+    if [ "$rc" -eq 0 ]; then say "recorded rerun: ${got#LEDGER: }"; return 0; fi
+    if [ "$rc" -eq 5 ]; then
+      dup=$(printf '%s\n' "$got" | sed -n 's/^LEDGER-DUPLICATE: \([^ ]*\).*/\1/p' | head -n 1)
+      if [ -n "$dup" ] && rerun_body "$@" | "$LEDGER_CMD" note "$dup" --backend kata \
+          --inbox "$LEDGER" --seat stu-ci-wait >/dev/null 2>&1; then
+        say "recorded rerun on $dup"; return 0
+      fi
+    fi
   fi
   mkdir -p "$LEDGER" 2>/dev/null
   local f="$LEDGER/$(date -u +%Y-%m-%d-%H%M)-ci-wait-rerun-pr$PR.md"

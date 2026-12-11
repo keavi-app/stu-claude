@@ -16,7 +16,9 @@ Usage:
       -> "LEDGER: <ref>"   (a file path, or project#short_id)
       kata finds a look-alike -> exit 5, one "LEDGER-DUPLICATE: <ref> <title>" line each;
       add a note to it instead (stu-ledger note), or re-run with --force-new.
-      kata unreachable -> the entry is written as a file and the line says so.
+      kata unreachable (not launchable, or its daemon-unavailable exit) -> the entry is written
+      as a file, its path is the LEDGER ref, and stderr says why. Any other kata failure or
+      ambiguous answer exits 6 and writes nothing, since kata may have recorded it.
   stu-ledger note REF                      body on stdin; kata only
   stu-ledger count                         open entries (kata: open issues + fallback files)
   stu-ledger list [--json]                 open entries: REF<TAB>DAYS<TAB>KEPT<TAB>TITLE
@@ -105,11 +107,15 @@ def files_add(inbox, title, body, now=None):
 
 
 def files_entries(inbox):
+    """Entry files in the inbox, oldest name first. A missing inbox is empty; one that exists
+    but cannot be read raises, so a count is never a silent zero."""
+    if not inbox or not os.path.exists(inbox):
+        return []
     try:
         names = sorted(n for n in os.listdir(inbox) if n.endswith(".md") and not n.startswith(".")
                        and n.upper() != "README.MD" and os.path.isfile(os.path.join(inbox, n)))
-    except OSError:
-        return []
+    except OSError as e:
+        raise Fail(EXIT_BACKEND, "cannot read the ledger inbox %s: %s" % (inbox, e))
     return [os.path.join(inbox, n) for n in names]
 
 
@@ -228,21 +234,26 @@ def cmd_add(args, backend, inbox, project):
         code, data = kata(project, argv, stdin=body, seat=args.seat)
     except Fail as e:
         code, data, why = None, None, str(e)
-    if code == 0 and isinstance(data, dict) and data.get("issue"):
+    if code == 0 and isinstance(data, dict) and isinstance(data.get("issue"), dict) \
+            and data["issue"].get("short_id"):
         print("LEDGER: %s" % kata_ref(project, data["issue"]))
         return 0
-    err = (data or {}).get("error") or {} if isinstance(data, dict) else {}
-    if err.get("code") == "duplicate_candidates":
+    err = data.get("error") if isinstance(data, dict) else None
+    err = err if isinstance(err, dict) else {}
+    if code == EXIT_DUPLICATE and err.get("code") == "duplicate_candidates":
         for c in (err.get("data") or {}).get("candidates") or []:
             print("LEDGER-DUPLICATE: %s %s" % (c.get("qualified_id") or c.get("short_id"),
                                                c.get("title", "")))
         return EXIT_DUPLICATE
     if code is not None:
         why = kata_error(code, data)
-        if code != KATA_UNAVAILABLE and err:
-            raise Fail(EXIT_BACKEND, why)  # kata ran and refused: nothing recorded
+        if code != KATA_UNAVAILABLE:
+            # kata ran and refused, or answered ambiguously: it may have recorded the entry,
+            # so a fallback file could duplicate it. Nothing more is written.
+            raise Fail(EXIT_BACKEND, why)
     path = files_add(inbox, title, body)
-    print("LEDGER: %s (kata unavailable, written as a file: %s)" % (path, why))
+    sys.stderr.write("stu-ledger: kata unavailable, entry written as a file (%s)\n" % why)
+    print("LEDGER: %s" % path)
     return 0
 
 

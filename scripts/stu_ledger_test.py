@@ -30,6 +30,9 @@ FAKE_KATA = textwrap.dedent('''\
                        "data": data or {}}}, exit_code)
     if os.environ.get("FAKE_KATA_DOWN"):
         err("unavailable", "daemon_unavailable", "daemon unavailable", 7)
+    if os.environ.get("FAKE_KATA_GARBAGE"):
+        print("panic: something odd")
+        sys.exit(int(os.environ["FAKE_KATA_GARBAGE"]))
     cmd = argv[0]
     def opt(name):
         return argv[argv.index(name) + 1] if name in argv else None
@@ -193,10 +196,16 @@ def test_kata_add_and_review():
 def test_kata_failures():
     with tempfile.TemporaryDirectory() as tmp:
         e = Env(tmp)
-        rc, out, _ = e.run("add", "--title", "Seen while down", stdin="body",
-                           extra_env={"FAKE_KATA_DOWN": "1"})
-        check("an unavailable daemon falls back to a file",
-              (rc, "kata unavailable" in out, len(e.files())), (0, True, 1))
+        rc, out, err = e.run("add", "--title", "Seen while down", stdin="body",
+                             extra_env={"FAKE_KATA_DOWN": "1"})
+        check("an unavailable daemon falls back to a file, the ref is the bare path",
+              (rc, out.strip() == "LEDGER: " + os.path.join(e.inbox, (e.files() or [""])[0]),
+               "kata unavailable" in err, len(e.files())), (0, True, True, 1))
+        for code in ("0", "1"):
+            rc, out, _ = e.run("add", "--title", "Ambiguous " + code, stdin="body",
+                               extra_env={"FAKE_KATA_GARBAGE": code})
+            check("an ambiguous kata answer (exit %s) fails and writes nothing" % code,
+                  (rc, out, len(e.files())), (6, "", 1))
         rc, out, _ = e.run("add", "--title", "Seen with no kata", stdin="body",
                            extra_env={"STU_KATA_BIN": os.path.join(tmp, "missing")})
         check("a missing kata falls back to a file", (rc, len(e.files())), (0, 2))
@@ -207,6 +216,14 @@ def test_kata_failures():
         check("count includes fallback files", e.run("count")[1].strip(), "3")
         rc, out, _ = e.run("count", extra_env={"FAKE_KATA_DOWN": "1"})
         check("count fails closed when kata is down", (rc, out), (6, ""))
+        if os.geteuid() != 0:
+            os.chmod(e.inbox, 0)
+            try:
+                rc, out, err = e.run("count", backend="files")
+                check("an unreadable inbox fails closed, never zero",
+                      (rc, out, "cannot read the ledger inbox" in err), (6, "", True))
+            finally:
+                os.chmod(e.inbox, 0o755)
 
 
 def test_config_resolution():
