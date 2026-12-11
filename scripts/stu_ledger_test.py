@@ -241,6 +241,20 @@ def test_kata_failures():
                       (rc, open(paths[1]).read() == before), (6, True))
             finally:
                 os.chmod(os.path.join(e.inbox, "dropped"), 0o755)
+            # A run interrupted after archiving: an identical copy exists and the original
+            # is still open. The retry removes the original and writes no second copy.
+            import datetime as _dt
+            msg = "Dropped at review: interrupted after the archive copy was already written."
+            open(os.path.join(e.inbox, "dropped", os.path.basename(paths[1])), "w").write(
+                before.rstrip("\n") + "\n\n---\n%s Dropped at ledger review: %s\n"
+                % (_dt.date.today().isoformat(), msg))
+            open(os.path.join(e.inbox, "dropped", ".stale.tmp"), "w").write("x")
+            rc, out, err = e.run("drop", paths[1], "-m", msg)
+            check("a retry after an interrupted archive finishes with one copy",
+                  (rc, os.path.exists(paths[1]), sorted(n for n in os.listdir(os.path.join(e.inbox, "dropped"))
+                                                         if os.path.basename(paths[1])[:-3] in n)),
+                  (0, False, [os.path.basename(paths[1])]))
+            open(paths[1], "w").write(before)  # restore the entry for the keep case below
         outside = os.path.join(e.tmp, "outside.md")
         open(outside, "w").write("not ledger")
         link = os.path.join(e.inbox, "2026-01-01-0000-link.md")

@@ -46,6 +46,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BACKENDS = ("files", "kata")
@@ -256,13 +257,17 @@ def archive(path, sub, line):
         fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
         with os.fdopen(fd, errors="replace") as fh:
             text = fh.read()
+        body = text.rstrip("\n") + "\n\n---\n%s %s\n" % (datetime.date.today().isoformat(), line)
         target, n = os.path.join(dest, stem + ext), 2
         while os.path.lexists(target):
+            if not os.path.islink(target) and os.path.isfile(target) and \
+                    open(target, errors="replace").read() == body:
+                os.remove(path)  # an interrupted earlier run already archived it
+                return target
             target, n = os.path.join(dest, "%s-%d%s" % (stem, n, ext)), n + 1
-        tmp = os.path.join(dest, ".%s.tmp" % os.path.basename(target))
-        with open(tmp, "x") as fh:
-            fh.write(text.rstrip("\n") + "\n\n---\n%s %s\n"
-                     % (datetime.date.today().isoformat(), line))
+        fd, tmp = tempfile.mkstemp(prefix=".%s." % stem, suffix=".tmp", dir=dest)
+        with os.fdopen(fd, "w") as fh:
+            fh.write(body)
         os.rename(tmp, target)
         tmp = None
         os.remove(path)
