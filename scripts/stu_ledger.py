@@ -27,9 +27,13 @@ Usage:
   stu-ledger promote REF --issue URL [--message M]   kata only
   stu-ledger keep REF --message M          kata only; counts reviews survived (KEPT)
 
-Every subcommand takes --backend, --inbox and --kata-project to override the config (tests,
-and callers such as stu-ci-wait that resolve RUN_HOME themselves). With no config the
-backend is files and the inbox is ~/.stu/unresolved/ledger-inbox.
+Every subcommand takes --repo (a family row, as for stu-env) and --backend, --inbox and
+--kata-project to override the config (tests, and callers such as stu-ci-wait that resolve
+RUN_HOME themselves). Outside a git repository, with no --inbox, it exits 3 rather than guess.
+
+In kata mode, a fallback file (a path ref in `list`) is reviewed like any entry: `drop` and
+`promote` move it to ledger-inbox/dropped/ or ledger-inbox/promoted/, and `keep` records it in
+kata (printing the new ref) and moves the file to ledger-inbox/imported/.
 
 Exit codes: 0 ok; 2 usage; 3 config error; 4 not supported by this backend; 5 look-alike
 found; 6 backend error (nothing recorded). Python 3.9, standard library only.
@@ -70,15 +74,17 @@ def settings(args):
         sys.path.insert(0, HERE)
         import stu_env
         try:
-            cfg = stu_env.resolve(require_config=True, forge_lookup=False)
-        except (stu_env.NoConfig, stu_env.NotInRepo):
-            cfg = {}
-        except stu_env.ConfigError as e:
+            # A repo with no stu config still has a derived RUN_HOME (~/.stu/<project>).
+            cfg = stu_env.resolve(require_config=False, repo=args.repo, forge_lookup=False)
+        except stu_env.NotInRepo:
+            raise Fail(EXIT_CONFIG, "not inside a git repository, so no RUN_HOME resolves; run "
+                                    "from the repo (or a worktree) or pass --inbox")
+        except (stu_env.ConfigError, stu_env.UsageError) as e:
             raise Fail(EXIT_CONFIG, str(e))
     backend = (args.backend or cfg.get("LEDGER_BACKEND") or "files").strip().lower()
     if backend not in BACKENDS:
         raise Fail(EXIT_CONFIG, "ledger backend must be %s, not %r" % ("|".join(BACKENDS), backend))
-    run_home = cfg.get("RUN_HOME") or os.path.join(_ex("~/.stu"), "unresolved")
+    run_home = cfg.get("RUN_HOME") or os.path.join(_ex("~/.stu"), "unresolved")  # flags only
     inbox = _ex(args.inbox) or os.path.join(run_home, "ledger-inbox")
     project = (args.kata_project or cfg.get("LEDGER_KATA_PROJECT") or cfg.get("PROJECT") or "").strip()
     if backend == "kata" and not project:
@@ -212,6 +218,24 @@ def short(ref):
     return ref.rpartition("#")[2]
 
 
+def file_ref(inbox, ref):
+    """The path when ref is an entry file in the inbox (a kata-mode fallback), else None."""
+    p = os.path.abspath(_ex(ref))
+    if os.path.isfile(p) and os.path.dirname(p) == os.path.abspath(inbox):
+        return p
+    return None
+
+
+def move_file(path, sub):
+    dest = os.path.join(os.path.dirname(path), sub)
+    os.makedirs(dest, exist_ok=True)
+    target = os.path.join(dest, os.path.basename(path))
+    if os.path.exists(target):
+        raise Fail(EXIT_BACKEND, "%s already exists; not overwriting" % target)
+    os.rename(path, target)
+    return target
+
+
 def close(project, ref, argv):
     code, data = kata(project, ["close", short(ref)] + argv)
     if code != 0:
@@ -324,7 +348,11 @@ def cmd_drop(args, backend, inbox, project):
     need_kata(backend, "drop")
     if len(args.message.strip()) < DROP_MIN:
         raise Fail(EXIT_USAGE, "drop --message needs at least %d characters: say why" % DROP_MIN)
-    close(project, args.ref, ["--wontfix", "-m", args.message])
+    path = file_ref(inbox, args.ref)
+    if path:
+        move_file(path, "dropped")
+    else:
+        close(project, args.ref, ["--wontfix", "-m", args.message])
     print("LEDGER: %s dropped" % args.ref)
     return 0
 
@@ -334,7 +362,11 @@ def cmd_promote(args, backend, inbox, project):
     msg = args.message or "Promoted by the owner at ledger review to %s." % args.issue
     if len(msg.strip()) < DONE_MIN:
         raise Fail(EXIT_USAGE, "promote --message needs at least %d characters" % DONE_MIN)
-    close(project, args.ref, ["--done", "-m", msg, "--evidence", "external:" + args.issue])
+    path = file_ref(inbox, args.ref)
+    if path:
+        move_file(path, "promoted")
+    else:
+        close(project, args.ref, ["--done", "-m", msg, "--evidence", "external:" + args.issue])
     print("LEDGER: %s promoted to %s" % (args.ref, args.issue))
     return 0
 
@@ -344,6 +376,9 @@ def cmd_keep(args, backend, inbox, project):
     if len(args.message.strip()) < DONE_MIN:
         raise Fail(EXIT_USAGE, "keep --message needs at least %d characters: say why it stays"
                    % DONE_MIN)
+    path = file_ref(inbox, args.ref)
+    if path:
+        return keep_file(path, project, args.message)
     code, data = kata(project, ["show", short(args.ref)])
     if code != 0 or not isinstance(data, dict) or not data.get("issue"):
         raise Fail(EXIT_BACKEND, kata_error(code, data))
@@ -355,6 +390,25 @@ def cmd_keep(args, backend, inbox, project):
         if code != 0:
             raise Fail(EXIT_BACKEND, kata_error(code, data))
     print("LEDGER: %s kept (%d)" % (args.ref, n))
+    return 0
+
+
+def keep_file(path, project, message):
+    """A kept fallback file becomes a kata entry (kept once) and the file moves to imported/."""
+    text = open(path, errors="replace").read()
+    name = os.path.basename(path)
+    code, data = kata(project, ["create", file_title(path), "--label", LABEL, "--body-stdin",
+                                "--force-new", "--idempotency-key", "stu-ledger-file-" + name,
+                                "--meta", "%s=1" % KEPT_KEY], stdin=text)
+    if code != 0 or not isinstance(data, dict) or not isinstance(data.get("issue"), dict):
+        raise Fail(EXIT_BACKEND, kata_error(code, data))
+    ref = kata_ref(project, data["issue"])
+    code, data = kata(project, ["comment", short(ref), "--body-stdin"],
+                      stdin="Kept at ledger review (1): %s" % message)
+    if code != 0:
+        raise Fail(EXIT_BACKEND, kata_error(code, data))
+    move_file(path, "imported")
+    print("LEDGER: %s kept (1), from %s" % (ref, name))
     return 0
 
 
@@ -371,6 +425,7 @@ class _Parser(argparse.ArgumentParser):
 def parser():
     p = _Parser(prog="stu-ledger")
     common = _Parser(add_help=False)
+    common.add_argument("--repo")
     common.add_argument("--backend", choices=BACKENDS)
     common.add_argument("--inbox")
     common.add_argument("--kata-project")

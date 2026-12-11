@@ -74,7 +74,8 @@ With `ledger_backend: kata` (experimental) there is no `ledger.md` merge: each o
 kata issue. Close what you decide with `stu-ledger drop <ref> -m "<why, 60+ characters>"` or
 `stu-ledger promote <ref> --issue <url>`, and mark a survivor with `stu-ledger keep <ref> -m
 "<why>"`. `stu-ledger list` shows how many reviews each entry has survived (the third column);
-an entry kept twice is promoted or dropped at this review.
+an entry kept twice is promoted or dropped at this review. A path in the list is a fallback file
+(written while kata was unreachable); the same three commands take it.
 
 Then order the work: security/data-loss → broken safety nets → correctness → polish.
 Two issues touching the same lines are **one** brief, one PR, or they conflict.

@@ -52,7 +52,8 @@ FAKE_KATA = textwrap.dedent('''\
                 {"candidates": [{"short_id": same[0]["short_id"], "title": title,
                                  "qualified_id": opt("--project") + "#" + same[0]["short_id"]}]})
         i = {"short_id": "s%03d" % (len(st["issues"]) + 1), "title": title, "body": body,
-             "status": "open", "labels": [opt("--label")], "metadata": {},
+             "status": "open", "labels": [opt("--label")],
+             "metadata": dict(m.split("=", 1) for m in [opt("--meta")] if m),
              "created_at": "2026-01-01T00:00:00.000Z", "comments": []}
         st["issues"].append(i)
         out({"issue": i})
@@ -220,6 +221,20 @@ def test_kata_failures():
         check("count includes fallback files", e.run("count")[1].strip(), "3")
         rc, out, _ = e.run("count", extra_env={"FAKE_KATA_DOWN": "1"})
         check("count fails closed when kata is down", (rc, out), (6, ""))
+        # Fallback files are reviewable in kata mode: drop, promote and keep take the path.
+        rows = [l.split("\t")[0] for l in e.run("list")[1].splitlines()]
+        paths = [r for r in rows if r.startswith("/")]
+        check("list shows the fallback files as paths", len(paths), 2)
+        rc, out, _ = e.run("drop", paths[0], "-m", "Dropped at review: written while kata was down and already fixed on main.")
+        check("drop moves a fallback file to dropped/", (rc, os.path.isfile(os.path.join(
+            e.inbox, "dropped", os.path.basename(paths[0])))), (0, True))
+        rc, out, _ = e.run("keep", paths[1], "-m", "Still real; recorded in kata so the next review counts it.")
+        issue = e.state_json()["issues"][-1]
+        check("keep records a fallback file in kata, kept once, and moves it",
+              (rc, out.startswith("LEDGER: proj#"), issue["metadata"].get("ledger.kept"),
+               os.path.isfile(os.path.join(e.inbox, "imported", os.path.basename(paths[1]))),
+               [r for r in [l.split("\t")[0] for l in e.run("list")[1].splitlines()] if r.startswith("/")]),
+              (0, True, "1", True, []))
         if os.geteuid() != 0:
             os.chmod(e.inbox, 0)
             try:
@@ -267,6 +282,22 @@ def test_config_resolution():
         check("ledger_kata_project names the project", out, "LEDGER: work-ledger#s002")
         open(cfg, "w").write(base + "ledger_backend: notes\n---\n")
         check("a bad backend is a config error", run("backend")[0], 3)
+        outside = os.path.join(tmp, "not-a-repo")
+        os.makedirs(outside)
+        p = subprocess.run([sys.executable, LEDGER, "add", "--title", "Lost?"], input="body",
+                           capture_output=True, text=True, cwd=outside,
+                           env={k: v for k, v in e.env.items() if k != "STU_CONFIG"})
+        check("outside a repo with no --inbox it refuses, never guesses",
+              (p.returncode, os.path.exists(os.path.join(e.env["HOME"], ".stu"))), (3, False))
+        bare = os.path.join(tmp, "bare-proj")
+        subprocess.run(["git", "init", "-q", bare], check=True)
+        p = subprocess.run([sys.executable, LEDGER, "add", "--title", "No config here"], input="body",
+                           capture_output=True, text=True, cwd=bare,
+                           env={k: v for k, v in e.env.items() if k != "STU_CONFIG"})
+        check("a repo without stu config uses its derived RUN_HOME",
+              (p.returncode, bool(re.match(re.escape("LEDGER: " + os.path.join(
+                  e.env["HOME"], ".stu", "bare-proj")) + r"-[0-9a-f]+/ledger-inbox/", p.stdout))),
+              (0, True))
 
 
 if __name__ == "__main__":

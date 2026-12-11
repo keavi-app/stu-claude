@@ -356,7 +356,8 @@ record_rerun() {
   # > not run at all (126/127) falls through to the file below.
   if [ "$(se LEDGER_BACKEND)" = kata ]; then
     local got rc dup
-    got=$(rerun_body "$@" | "$LEDGER_CMD" add --backend kata --inbox "$LEDGER" --seat stu-ci-wait \
+    local kp; kp=$(se LEDGER_KATA_PROJECT); [ -n "$kp" ] || kp=$(se PROJECT)
+    got=$(rerun_body "$@" | "$LEDGER_CMD" add --backend kata --inbox "$LEDGER" ${kp:+--kata-project "$kp"} --seat stu-ci-wait \
       --title "ci-wait reran failed jobs on PR #$PR" --key "ci-wait-rerun-$REPO-$PR-$2" 2>/dev/null)
     rc=$?
     case "$rc" in
@@ -364,7 +365,7 @@ record_rerun() {
       5)
         dup=$(printf '%s\n' "$got" | sed -n 's/^LEDGER-DUPLICATE: \([^ ]*\).*/\1/p' | head -n 1)
         if [ -n "$dup" ] && rerun_body "$@" | "$LEDGER_CMD" note "$dup" --backend kata \
-            --inbox "$LEDGER" --seat stu-ci-wait >/dev/null 2>&1; then
+            --inbox "$LEDGER" ${kp:+--kata-project "$kp"} --seat stu-ci-wait >/dev/null 2>&1; then
           say "recorded rerun on $dup"
         else
           say "rerun NOT recorded: a look-alike ledger entry exists (${dup:-unknown}) and the note failed"
