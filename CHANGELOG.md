@@ -17,6 +17,8 @@
   `stu-ledger list` as its path and takes `drop`, `promote` and `keep` like any entry: `keep`
   records it in kata. `stu-ledger` resolves `RUN_HOME` from the repo (or `--repo`); outside a git
   repository it needs `--inbox`, and refuses rather than writing to an unreviewed directory.
+  A dropped or promoted fallback file keeps the reason or issue link appended to it; a symlink
+  in the inbox is refused rather than followed.
 
 ## 0.2.32
 

@@ -224,9 +224,11 @@ def short(ref):
 def file_ref(inbox, ref):
     """The path when ref is an entry file in the inbox (a kata-mode fallback), else None."""
     p = os.path.abspath(_ex(ref))
-    if os.path.isfile(p) and os.path.dirname(p) == os.path.abspath(inbox):
-        return p
-    return None
+    if os.path.dirname(p) != os.path.abspath(inbox) or not os.path.lexists(p):
+        return None
+    if os.path.islink(p) or not os.path.isfile(p):
+        raise Fail(EXIT_BACKEND, "%s is not a regular file; review it by hand" % p)
+    return p
 
 
 def move_file(path, sub):
@@ -243,9 +245,15 @@ def move_file(path, sub):
 
 
 def record_outcome(path, line):
-    """Append the review's outcome to a moved fallback file, so the reason is kept with it."""
-    with open(path, "a") as fh:
-        fh.write("\n---\n%s %s\n" % (datetime.date.today().isoformat(), line))
+    """Append the review's outcome to a fallback file before it moves, so the reason travels
+    with it. Failing to write leaves the entry in the inbox, still open and reviewable."""
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0))
+        with os.fdopen(fd, "a") as fh:
+            fh.write("\n---\n%s %s\n" % (datetime.date.today().isoformat(), line))
+    except OSError as e:
+        raise Fail(EXIT_BACKEND, "cannot record the outcome in %s (%s); the entry stays open"
+                   % (path, e))
 
 
 def close(project, ref, argv):
@@ -362,7 +370,8 @@ def cmd_drop(args, backend, inbox, project):
         raise Fail(EXIT_USAGE, "drop --message needs at least %d characters: say why" % DROP_MIN)
     path = file_ref(inbox, args.ref)
     if path:
-        record_outcome(move_file(path, "dropped"), "Dropped at ledger review: " + args.message)
+        record_outcome(path, "Dropped at ledger review: " + args.message)
+        move_file(path, "dropped")
     else:
         close(project, args.ref, ["--wontfix", "-m", args.message])
     print("LEDGER: %s dropped" % args.ref)
@@ -376,7 +385,8 @@ def cmd_promote(args, backend, inbox, project):
         raise Fail(EXIT_USAGE, "promote --message needs at least %d characters" % DONE_MIN)
     path = file_ref(inbox, args.ref)
     if path:
-        record_outcome(move_file(path, "promoted"), "Promoted to %s: %s" % (args.issue, msg))
+        record_outcome(path, "Promoted to %s: %s" % (args.issue, msg))
+        move_file(path, "promoted")
     else:
         close(project, args.ref, ["--done", "-m", msg, "--evidence", "external:" + args.issue])
     print("LEDGER: %s promoted to %s" % (args.ref, args.issue))

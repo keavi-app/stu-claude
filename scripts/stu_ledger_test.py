@@ -231,6 +231,19 @@ def test_kata_failures():
               (rc, os.path.isfile(moved) and "already fixed on main" in open(moved).read()), (0, True))
         os.makedirs(os.path.join(e.inbox, "imported"), exist_ok=True)
         open(os.path.join(e.inbox, "imported", os.path.basename(paths[1])), "w").write("older")
+        os.chmod(paths[1], 0o444)
+        if os.geteuid() != 0:
+            rc, out, err = e.run("drop", paths[1], "-m", "Dropped at review: read-only file, so the outcome cannot be recorded here.")
+            check("an outcome that cannot be written leaves the entry open", (rc, os.path.isfile(paths[1])), (6, True))
+        os.chmod(paths[1], 0o644)
+        outside = os.path.join(e.tmp, "outside.md")
+        open(outside, "w").write("not ledger")
+        link = os.path.join(e.inbox, "2026-01-01-0000-link.md")
+        os.symlink(outside, link)
+        rc, out, err = e.run("drop", link, "-m", "Dropped at review: a symlink must never be followed out of the inbox.")
+        check("a symlinked entry is refused and nothing outside is touched",
+              (rc, open(outside).read(), os.path.islink(link)), (6, "not ledger", True))
+        os.remove(link)
         rc, out, _ = e.run("keep", paths[1], "-m", "Still real; recorded in kata so the next review counts it.")
         issue = e.state_json()["issues"][-1]
         check("keep records a fallback file in kata, kept once, and moves it",
