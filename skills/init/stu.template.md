@@ -49,6 +49,14 @@ epic_label:
 # Issue project: the forge project board new issues belong on (its title or number). With epic_label set, the
 # sweep also reports recent issues not on it. Blank skips the board test:
 issue_project:
+# Ledger backend: files (default) | kata (EXPERIMENTAL). Where observation-ledger entries live. files
+# writes one Markdown file per entry under RUN_HOME/ledger-inbox/. kata records each entry as an
+# issue labelled `ledger` in a kata project (kata must be installed; see stu-ledger). Every seat
+# records and reviews entries through `stu-ledger`, so switching back is one line:
+ledger_backend:
+# Ledger kata project: the kata project that holds ledger entries (kata only). Blank uses the stu
+# project name. Create it once with `kata projects create <name>`:
+ledger_kata_project:
 # Extra issue-search qualifiers /stu:fix-campaign's triage filter appends (e.g. -label:wontfix):
 triage_extra:
 # More ci_* keys, all optional; a blank or absent key means derive (defaults shown):

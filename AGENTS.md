@@ -100,8 +100,8 @@ state yourself then. `STU_SKIP_ROBOREV_PUSH_GUARD=1` is for humans only; agents 
 
 ## When to file an issue
 
-Do **not** file an issue for something you noticed while doing something else. Write it under
-`<run home>/ledger-inbox/` (`RUN_HOME` from `stu-env`); only the owner promotes a ledger entry. The one
+Do **not** file an issue for something you noticed while doing something else. Record it with
+`stu-ledger add` (a file under `<run home>/ledger-inbox/` here); only the owner promotes a ledger entry. The one
 exception needs all three: it is a defect (not an improvement); it is user-reachable, corrupts
 data, or is a broken safety net; and it exists on `main` today, verified against code. Issues go
 to `keavi-app/stu-claude`.

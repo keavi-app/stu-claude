@@ -455,7 +455,7 @@ KIND: groom | audit
 OUTPUT: <absolute path of the report>
 ISSUES: <comma list of issue numbers filed, or none>
 OBJECTIVES: <comma list of absolute objective paths written, or none>
-LEDGER: <comma list of ledger-inbox files written, or none>
+LEDGER: <comma list of the refs stu-ledger add printed (paths or project#id), or none>
 NOT-REACHED: <n>
 SPLIT: <n>                       (SPLIT only; then n lines)
 S<k>: <one-line scope>

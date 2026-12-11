@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.2.33
+
+- Experimental: the observation ledger can live in kata. A new family-only config key,
+  `ledger_backend: files | kata` (default `files`), with `ledger_kata_project` naming the kata
+  project (default: the stu project name). Every seat now records ledger entries through the new
+  `stu-ledger` command (`stu-ledger add --title ... --seat ...`, body on stdin), which prints
+  `LEDGER: <ref>`. With `files` nothing changes for an owner: entries are still one file each in
+  `RUN_HOME/ledger-inbox/`. With `kata`, each entry is a kata issue labelled `ledger`; a look-alike
+  title is refused (exit 5) so the seat adds to the existing entry instead; a kata that cannot be
+  reached falls back to an inbox file, so no entry is lost. `/stu:fix-campaign` reviews a kata
+  ledger with `stu-ledger list`, `drop`, `promote` and `keep`, and `keep` counts the reviews an
+  entry has survived. The fleet sweep counts open kata entries, `stu-ci-wait` records flaky reruns
+  through it, and the groomer return's `LEDGER:` line accepts `project#id` refs.
+- In kata mode, a fallback file (an entry written while kata was unreachable) shows in
+  `stu-ledger list` as its path and takes `drop`, `promote` and `keep` like any entry: `keep`
+  records it in kata. `stu-ledger` resolves `RUN_HOME` from the repo (or `--repo`); outside a git
+  repository it needs `--inbox`, and refuses rather than writing to an unreviewed directory.
+  A dropped or promoted fallback file keeps the reason or issue link appended to it; a symlink
+  in the inbox is refused rather than followed.
+
 ## 0.2.32
 
 - `/stu:run` started mid-conversation coordinates instead of supervising. When the session already

@@ -42,7 +42,7 @@ gh issue list --repo GITHUB_REPO \
 ```
 
 ```bash
-ls "<RUN_HOME>"/ledger-inbox/      # drain FIRST — the count isn't honest otherwise
+stu-ledger list                    # drain FIRST — the count isn't honest otherwise
 ```
 
 **Compute the date in the shell. Do NOT write `created:>@today-1w`.** GitHub's `@today`
@@ -65,9 +65,17 @@ rather than working from this summary. With no such test, the default is all thr
 2. user-reachable, **or** corrupts data, **or** is a broken safety net;
 3. exists on the base branch today, **verified against code**.
 
-Everything else is dropped, and say so. Merge survivors into `RUN_HOME/ledger.md` with
-IDs (IDs are assigned at merge — that is what makes collisions impossible). **Never append
-to `ledger.md`**; new observations are new files in `RUN_HOME/ledger-inbox/`.
+Everything else is dropped, and say so. With `ledger_backend: files` (the default), merge
+survivors into `RUN_HOME/ledger.md` with IDs (IDs are assigned at merge — that is what makes
+collisions impossible). **Never append to `ledger.md`**; new observations are recorded with
+`stu-ledger add`, which writes new files in `RUN_HOME/ledger-inbox/`.
+
+With `ledger_backend: kata` (experimental) there is no `ledger.md` merge: each open entry is a
+kata issue. Close what you decide with `stu-ledger drop <ref> -m "<why, 60+ characters>"` or
+`stu-ledger promote <ref> --issue <url>`, and mark a survivor with `stu-ledger keep <ref> -m
+"<why>"`. `stu-ledger list` shows how many reviews each entry has survived (the third column);
+an entry kept twice is promoted or dropped at this review. A path in the list is a fallback file
+(written while kata was unreachable); the same three commands take it.
 
 Then order the work: security/data-loss → broken safety nets → correctness → polish.
 Two issues touching the same lines are **one** brief, one PR, or they conflict.

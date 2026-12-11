@@ -1018,6 +1018,30 @@ def test_epic_keys():
             check("%s per repo" % key, run(app, env_for(home, gh, **extra))[0], 3)
 
 
+def test_ledger_keys():
+    """`ledger_backend` is a family key: files|kata, default files, validated, never per row;
+    `ledger_kata_project` is family-only free text, default empty."""
+    with tempfile.TemporaryDirectory() as tmp:
+        home, repo, gh = setup(tmp)
+        cfgp = os.path.join(repo, ".claude", "stu.md")
+        env = env_for(home, gh)
+        write(cfgp, "---\nowner: o\n---\n")
+        got = parse(run(repo, env)[1])
+        check("LEDGER_BACKEND default files", got.get("LEDGER_BACKEND"), "files")
+        check("LEDGER_KATA_PROJECT default", got.get("LEDGER_KATA_PROJECT"), "")
+        write(cfgp, "---\nowner: o\nledger_backend: Kata\nledger_kata_project: work-ledger\n---\n")
+        got = parse(run(repo, env)[1])
+        check("LEDGER_BACKEND kata, case-folded", got.get("LEDGER_BACKEND"), "kata")
+        check("LEDGER_KATA_PROJECT set", got.get("LEDGER_KATA_PROJECT"), "work-ledger")
+        write(cfgp, "---\nowner: o\nledger_backend: sqlite\n---\n")
+        rc, out, err = run(repo, env)
+        check("LEDGER_BACKEND invalid", (rc, "ledger_backend" in err), (3, True))
+    for key in ("ledger_backend", "ledger_kata_project"):
+        with tempfile.TemporaryDirectory() as tmp:
+            home, app, lib, gh, extra, cfg = fam_setup(tmp, lib_over={key: "kata"})
+            check("%s per repo" % key, run(app, env_for(home, gh, **extra))[0], 3)
+
+
 def test_merge_lock_key():
     """`merge_lock` is a family key: on|off, default off, validated, never per row."""
     with tempfile.TemporaryDirectory() as tmp:
@@ -1079,7 +1103,7 @@ for t in (test_review_round_one, test_flat_config_equivalence, test_flat_merge_m
           test_lookup_order, test_frontmatter_overrides, test_section_body,
           test_shell_safety, test_offline_origin_and_home_lookup,
           test_home_lookup_hash_slug_fallback, test_stu_config_missing,
-          test_bom_unclosed_and_exact_section, test_section_comments_and_triage_extra, test_merge_lock_key, test_fleet_max_lanes_key, test_owner_hold_key, test_quota_command_key, test_cleanup_keys, test_epic_keys):
+          test_bom_unclosed_and_exact_section, test_section_comments_and_triage_extra, test_merge_lock_key, test_fleet_max_lanes_key, test_owner_hold_key, test_quota_command_key, test_cleanup_keys, test_epic_keys, test_ledger_keys):
     t()
 
 if FAILURES:

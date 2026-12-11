@@ -63,8 +63,8 @@ catches anything.
 ## When to file an issue
 
 stu's default is: do **not** file an issue for something you noticed while doing something
-else. Write it as a new file under `<run home>/ledger-inbox/`; only the operator promotes a
-ledger entry.
+else. Record it with `stu-ledger add` (by default a new file under `<run home>/ledger-inbox/`); only
+the operator promotes a ledger entry.
 
 The one exception is a three-part test, and all three must hold:
 

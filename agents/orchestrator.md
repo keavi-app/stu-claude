@@ -476,8 +476,8 @@ to fix by hand.
 output.** Neither comes from your own reading of the repo. To confirm a PR you last saw `READY:`
 has landed, dispatch the gate again on a later cycle — the same legal dispatch (plus the epic-branch carve-out) — and read
 `LANDED:` off its return. A `LANDED: <sha>` counts for `MERGED_IDS` whatever that return's `GATE:`
-verdict says; a `FAIL` there is a finding about the base branch's CI health, routed to
-`RUN_HOME/ledger-inbox/`, never a reason to withhold the ID.
+verdict says; a `FAIL` there is a finding about the base branch's CI health, recorded with
+`stu-ledger add`, never a reason to withhold the ID.
 
 **A refused gate is not a failed gate.** A gate `FAIL` whose `REASON` begins `fleet-hold:` or
 `fleet-lock:` means the fleet's merge hold is set, another PR holds the fleet lock, or the gate's own lock was revoked before it acted (`merge-gate.md`,
@@ -609,8 +609,9 @@ nothing and exited 0, production is whatever `PROJECT_GUIDE` calls production, r
 `PROJECT_GUIDE` names), and row 5
 covers screens and navigation.
 
-An idea nobody asked for is not a question on any row. Record it as a ledger observation in the
-format `PROJECT_GUIDE` (or the issues guide it routes to) gives, and do not build it.
+An idea nobody asked for is not a question on any row. Record it as a ledger observation with
+`stu-ledger add`, in the format `PROJECT_GUIDE` (or the issues guide it routes to) gives, and do not
+build it.
 
 A parked question moves that unit's ID into `PARKED_IDS`, and you **continue with everything
 else**. The run stops only when every remaining unit is parked. A parked unit is held until settle

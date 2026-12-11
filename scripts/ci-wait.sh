@@ -100,6 +100,7 @@ emit() {
 
 # Resolver. STU_ENV_CMD overrides it; the tests point it at `true` or a fake.
 STU_ENV_CMD="${STU_ENV_CMD:-$(dirname "$0")/../bin/stu-env}"
+LEDGER_CMD="${STU_LEDGER_CMD:-$(dirname "$0")/../bin/stu-ledger}"
 stu_env() { "$STU_ENV_CMD" "$@" 2>"$ENV_ERR"; }
 config_error() {
   head -n 1 "$ENV_ERR" >&2
@@ -339,15 +340,46 @@ triage_verdict_for_run() {
   case "$w" in real|flaky|absent|stale|unparsed) echo "$w" ;; *) echo "unparsed" ;; esac
 }
 
+rerun_body() {
+  printf -- '- sha: %s\n- run: %s\n- failed: %s\n- triage verdict: flaky\n\n' "$1" "$2" "$3"
+  printf 'A rerun unblocked the PR. The flake itself is NOT fixed, and absence of a\n'
+  printf 'tracking issue is not evidence it never flaked. Root-cause it rather than\n'
+  printf 'leaving the retry as the fix.\n'
+}
+
 record_rerun() {
+  # > ledger_backend: kata (experimental) records the rerun through stu-ledger; files, the
+  # > default, writes the same file it always has.
+  # > A look-alike (an earlier rerun on this PR) gets this rerun as a note, never a second entry.
+  # > stu-ledger itself falls back to a file when kata is unreachable; any other failure means
+  # > kata may hold the entry already, so nothing more is written. Only a stu-ledger that could
+  # > not run at all (126/127) falls through to the file below.
+  if [ "$(se LEDGER_BACKEND)" = kata ]; then
+    local got rc dup
+    local kp; kp=$(se LEDGER_KATA_PROJECT); [ -n "$kp" ] || kp=$(se PROJECT)
+    got=$(rerun_body "$@" | "$LEDGER_CMD" add --backend kata --inbox "$LEDGER" ${kp:+--kata-project "$kp"} --seat stu-ci-wait \
+      --title "ci-wait reran failed jobs on PR #$PR" --key "ci-wait-rerun-$REPO-$PR-$2" 2>/dev/null)
+    rc=$?
+    case "$rc" in
+      0) say "recorded rerun: ${got#LEDGER: }"; return 0 ;;
+      5)
+        dup=$(printf '%s\n' "$got" | sed -n 's/^LEDGER-DUPLICATE: \([^ ]*\).*/\1/p' | head -n 1)
+        if [ -n "$dup" ] && rerun_body "$@" | "$LEDGER_CMD" note "$dup" --backend kata \
+            --inbox "$LEDGER" ${kp:+--kata-project "$kp"} --seat stu-ci-wait >/dev/null 2>&1; then
+          say "recorded rerun on $dup"
+        else
+          say "rerun NOT recorded: a look-alike ledger entry exists (${dup:-unknown}) and the note failed"
+        fi
+        return 0 ;;
+      126|127) ;;
+      *) say "rerun NOT recorded: stu-ledger exit $rc (kata may already hold it)"; return 0 ;;
+    esac
+  fi
   mkdir -p "$LEDGER" 2>/dev/null
   local f="$LEDGER/$(date -u +%Y-%m-%d-%H%M)-ci-wait-rerun-pr$PR.md"
   {
     printf '# ci-wait reran failed jobs on PR #%s\n\n' "$PR"
-    printf -- '- sha: %s\n- run: %s\n- failed: %s\n- triage verdict: flaky\n\n' "$1" "$2" "$3"
-    printf 'A rerun unblocked the PR. The flake itself is NOT fixed, and absence of a\n'
-    printf 'tracking issue is not evidence it never flaked. Root-cause it rather than\n'
-    printf 'leaving the retry as the fix.\n'
+    rerun_body "$@"
   } > "$f" 2>/dev/null && say "recorded rerun to $f"
 }
 
