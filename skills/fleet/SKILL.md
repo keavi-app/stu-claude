@@ -368,8 +368,8 @@ and every report you confirm with `--sent`, run `RUN_CTX_SOFT=120000 stu-ctx` an
 (`context: <n> tokens  [<band>]`):
 
 - `OK`: carry on.
-- `SOFT EXCEEDED - finish this unit, then hand off`: write the handoff (below) and rewrite it
-  after every later `board record`, so a compaction loses nothing. Carry on.
+- `SOFT EXCEEDED - finish this unit, then hand off`: make sure the handoff (below) is current.
+  Carry on.
 - `HARD EXCEEDED - hand off now, mid-unit if necessary`, or exit 2 (the read failed, which counts
   as the hard ceiling): make the handoff current, then ask the owner in one line to run
   `/compact`, and carry on working. Ask once; ask again only after another 100k tokens without a
@@ -379,7 +379,8 @@ and every report you confirm with `--sent`, run `RUN_CTX_SOFT=120000 stu-ctx` an
 A fresh coordinator session started from the handoff works too, for an owner who asks for one.
 The board is the resume state. The handoff is always written to
 `RUN_HOME/runs/<program name>/coordinator-handoff.md`, overwritten whole each time, so another
-session can find it from the program alone. It names the program path, the supervisors still live
+session can find it from the program alone. Rewrite it in the same message as every supervisor
+launch or relaunch and every `board record`, so a compaction or a dead session loses nothing. It names the program path, the supervisors still live
 (slug, agent id, nonce and session id each), and never stops one. Items you were carrying
 survive the handoff too ("When no run is live"). The next coordinator starts at "Startup", then `next`;
 for each live supervisor it re-arms one deadline (operation 3) and checks it is still alive
