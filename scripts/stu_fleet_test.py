@@ -3408,7 +3408,7 @@ def test_program_new_objective():
     o2 = obj("2026-01-01-other")
     bad = os.path.join(home, "runs", "badprog", "program.md")
     os.makedirs(os.path.dirname(bad))
-    write(bad, "# Fleet program: badprog\nOwner: pat\n\n## Runs\n- other: %s | after: nowhere | resources: none\n" % o2)
+    write(bad, "# Fleet program: badprog\nOwner: pat\n\n## runs (as the parser allows)\n- other: %s | after: nowhere | resources: none\n" % o2)
     rc, out, err = new("--objective", o2)
     check("a program that names the objective but fails program check refuses", (
         rc, os.path.exists(os.path.join(home, "runs", "2026-01-01-other-fleet"))), (1, False))

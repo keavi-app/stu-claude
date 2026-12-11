@@ -1923,8 +1923,13 @@ def program_new_objective(a, given, cfg, run_home, owner):
             raise Fail(EXIT_INVALID, "could not read %s, so whether it already runs %s is unknown; "
                                      "nothing was written" % (path, opath))
         # only the `## Runs` section can hold a run, malformed lines there included
-        runs = re.search(r"(?ms)^##\s+Runs\s*$(.*?)(?=^##\s|\Z)", raw)
-        runs = runs.group(1) if runs else ""
+        runs, sec = [], None
+        for ln in raw.splitlines():
+            if ln.startswith("## "):
+                sec = section_of(ln)
+            elif sec == SEC_RUNS:
+                runs.append(ln)
+        runs = "\n".join(runs)
         cands = re.findall(r"(?m)^\s*-\s*[^:\n]+:\s*(/[^|\n]*?)\s*(?:\||$)", runs)
         cands += re.findall(r"(/[^\s|]*\.md)", runs)
         if not any(os.path.realpath(c) == real for c in cands):
