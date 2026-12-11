@@ -3400,6 +3400,21 @@ def test_program_new_objective():
     rc, out, err = new("--objective", on, "--lanes", "2")
     check("with --lanes it declares them", (rc, "| lanes: 2" in open(os.path.join(
         home, "runs", "2026-01-01-night-fleet", "program.md")).read()), (0, True))
+    alias = os.path.join(hand, "2026-01-01-alias-objective.md")
+    os.symlink(o, alias)
+    rc, out, err = new("--objective", alias)
+    check("a second name for a held objective is refused", (
+        rc, os.path.exists(os.path.join(home, "runs", "2026-01-01-alias-fleet"))), (1, False))
+    o2 = obj("2026-01-01-other")
+    bad = os.path.join(home, "runs", "badprog", "program.md")
+    os.makedirs(os.path.dirname(bad))
+    write(bad, "# Fleet program: badprog\nOwner: pat\n\n## Runs\n- other: %s | after: nowhere | resources: none\n" % o2)
+    rc, out, err = new("--objective", o2)
+    check("a program that names the objective but fails program check refuses", (
+        rc, os.path.exists(os.path.join(home, "runs", "2026-01-01-other-fleet"))), (1, False))
+    rc, out, err = new("--objective", obj("2026-01-01-free"))
+    check("an invalid program that does not name the objective does not block it", rc, 0)
+    os.remove(bad)
     broken = os.path.join(home, "runs", "broken", "program.md")
     os.makedirs(broken)
     rc, out, err = new("--objective", obj("2026-01-01-later"))

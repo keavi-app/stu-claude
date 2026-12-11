@@ -376,7 +376,9 @@ and every report you confirm with `--sent`, run `RUN_CTX_SOFT=120000 stu-ctx` an
   new session. After the compaction, reread the handoff and continue at "Startup", then `next`.
 
 A fresh coordinator session started from the handoff works too, for an owner who asks for one.
-The board is the resume state: a handoff names the program path, the supervisors still live
+The board is the resume state. The handoff is always written to
+`RUN_HOME/runs/<program name>/coordinator-handoff.md`, overwritten whole each time, so another
+session can find it from the program alone. It names the program path, the supervisors still live
 (slug, agent id, nonce and session id each), and never stops one. Items you were carrying
 survive the handoff too ("When no run is live"). The next coordinator starts at "Startup", then `next`;
 for each live supervisor it re-arms one deadline (operation 3) and checks it is still alive

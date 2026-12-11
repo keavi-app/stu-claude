@@ -888,8 +888,11 @@ session that already holds a conversation writes its objective (carrying what th
 decided, since nothing below the coordinator sees the conversation) and becomes the coordinator of
 a one-run fleet program: `stu-fleet program new --objective` writes it, and the fleet skill
 launches, settles, relaunches and reports exactly as for any program. Reusing the fleet keeps one
-coordinator contract rather than two. `program new --objective` fails closed on an unreadable
-program, because it cannot then rule out a second supervisor on the same unit list.
+coordinator contract rather than two. `program new --objective` compares objectives by resolved file
+and fails closed on an unreadable program, or an invalid one that names the objective, because it
+cannot then rule out a second supervisor on the same unit list. The coordinator handoff now has a
+fixed path in the program's directory, so a session that finds the program already running can
+resume its live supervisors instead of coordinating blind.
 
 The fleet coordinator's own context rule changes with it. Handing off to a fresh coordinator at the
 soft band was the same ask the owner kept refusing; Claude Code compacts in place, and the board

@@ -502,8 +502,9 @@ written into an objective.
 `RUN_HOME/runs/<run slug>-fleet/program.md` with one Runs line for an objective that already exists
 under `RUN_HOME/handoffs/` and has a scoreboard `Run state:`. The objective is never written, and the
 line has no `check:` field (the coordinator wrote the objective from a conversation, not from an
-issue). It refuses a finished objective, one another program's not-done run already holds, and any
-unreadable program (it cannot then rule out a second supervisor). The run skill's coordinated mode
+issue). It refuses a finished objective, one another program's not-done run already holds (compared
+by resolved file, so a symlink is the same objective), a program that names the objective but fails
+program check, and any unreadable program: it cannot then rule out a second supervisor. The run skill's coordinated mode
 uses it: a `/stu:run` started in a session that already holds a conversation coordinates instead of
 supervising. The coordinator asks for `/compact` at the hard band rather than handing off.
 

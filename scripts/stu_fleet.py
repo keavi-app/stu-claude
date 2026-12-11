@@ -1911,15 +1911,29 @@ def program_new_objective(a, given, cfg, run_home, owner):
                                  "program (the run skill's Fresh run, steps 1 to 3)" % opath)
     if re.match(r"stopped\s*(?:\u2014|--|-)?\s*DONE\b", st.group(1).strip(), re.I):
         raise Fail(EXIT_INVALID, "objective %s is finished (%s); nothing to run" % (opath, st.group(1).strip()))
+    real = os.path.realpath(opath)
     for path in sorted(glob.glob(os.path.join(run_home, "runs", "*", "program.md"))):
+        # Identity is the resolved file, so a second name (a symlink) for a held objective is
+        # caught. Any program that names it must load valid and show its run done; one that
+        # cannot be read at all might name it. Either way: refuse rather than risk a second
+        # supervisor on the same unit list.
         try:
-            prog = load_program(path)
-        except (Fail, OSError):  # fail closed: it may hold this objective live
+            raw = read_text(path, "program")
+        except Fail:
             raise Fail(EXIT_INVALID, "could not read %s, so whether it already runs %s is unknown; "
                                      "nothing was written" % (path, opath))
+        cands = re.findall(r"(?m)^\s*-\s*[^:\n]+:\s*(/[^|\n]*?)\s*(?:\||$)", raw)
+        cands += re.findall(r"(/[^\s|]*\.md)", raw)
+        if not any(os.path.realpath(c) == real for c in cands):
+            continue
+        prog = parse_program(raw)
+        prog["path"] = path
+        if prog["problems"]:
+            raise Fail(EXIT_INVALID, "%s names %s but fails program check (%s); fix it first, "
+                                     "nothing was written" % (path, opath, prog["problems"][0]))
         board = {b["slug"]: b for b in effective_board(prog)}
         for r in prog["runs"]:
-            if os.path.abspath(r["objective"]) == opath and board[r["slug"]]["state"] != "done":
+            if os.path.realpath(r["objective"]) == real and board[r["slug"]]["state"] != "done":
                 raise Fail(EXIT_INVALID, "objective %s is already run by %s (board state %s); "
                                          "nothing was written" % (opath, path, board[r["slug"]]["state"]))
     name = a.get("name") or slug + "-fleet"

@@ -80,9 +80,19 @@ coordinator does for a program of one run.
      objective file is `BLOCKED: condition 11`, as there.
 3. Run `stu-fleet program new --objective <objective path>` with any limit the owner stated
    (`--quota`, `--fable`, `--models`, `--disk`, as the fleet skill's plain-words start takes them;
-   with `overnight`, also `--lanes <n>`). Exit 0 prints the program path first. A refusal naming
-   another program that already runs this objective: that program is the one to coordinate, so
-   use its path. Any other nonzero exit: show its lines verbatim and stop.
+   with `overnight`, also `--lanes <n>`). Exit 0 prints the program path first. Two refusals have
+   a way on:
+   - **Another program already runs this objective.** If this session launched that program's
+     supervisor earlier in this conversation, carry on coordinating it. Otherwise read that
+     program's coordinator handoff, `RUN_HOME/runs/<program name>/coordinator-handoff.md`, and
+     resume as the fleet skill's "4. Context and handoff" says, with its live supervisors' agent
+     ids and nonces. No such file: stop with one line saying another coordinator holds that
+     program and this session cannot find its live supervisors, and do nothing else. Never
+     start a supervisor for it yourself.
+   - **The program directory already holds files** (a finished earlier program for the same
+     objective): run it again with `--name <run slug>-fleet-<n>`, the first unused `n`.
+
+   Any other nonzero exit: show its lines verbatim and stop.
 4. Load `${CLAUDE_PLUGIN_ROOT}/skills/fleet/SKILL.md` and follow it from "1. Startup", step 1,
    with that program path. From here the fleet skill is the contract: it launches the
    supervisor, settles a stopped run with a settler seat and brings the owner only what the
