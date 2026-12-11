@@ -77,8 +77,11 @@ def settings(args):
             # A repo with no stu config still has a derived RUN_HOME (~/.stu/<project>).
             cfg = stu_env.resolve(require_config=False, repo=args.repo, forge_lookup=False)
         except stu_env.NotInRepo:
-            raise Fail(EXIT_CONFIG, "not inside a git repository, so no RUN_HOME resolves; run "
-                                    "from the repo (or a worktree) or pass --inbox")
+            if args.inbox and args.backend != "kata":
+                cfg = {}  # an explicit inbox needs no repository for the files backend
+            else:
+                raise Fail(EXIT_CONFIG, "not inside a git repository, so no RUN_HOME resolves; "
+                                        "run from the repo (or a worktree) or pass --inbox")
         except (stu_env.ConfigError, stu_env.UsageError) as e:
             raise Fail(EXIT_CONFIG, str(e))
     backend = (args.backend or cfg.get("LEDGER_BACKEND") or "files").strip().lower()
@@ -227,11 +230,14 @@ def file_ref(inbox, ref):
 
 
 def move_file(path, sub):
+    """Move an entry file into inbox/<sub>/, never overwriting: a name already there gets a
+    -2, -3, ... suffix, so both files are kept."""
     dest = os.path.join(os.path.dirname(path), sub)
     os.makedirs(dest, exist_ok=True)
-    target = os.path.join(dest, os.path.basename(path))
-    if os.path.exists(target):
-        raise Fail(EXIT_BACKEND, "%s already exists; not overwriting" % target)
+    stem, ext = os.path.splitext(os.path.basename(path))
+    target, n = os.path.join(dest, stem + ext), 2
+    while os.path.exists(target):
+        target, n = os.path.join(dest, "%s-%d%s" % (stem, n, ext)), n + 1
     os.rename(path, target)
     return target
 

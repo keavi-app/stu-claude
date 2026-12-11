@@ -13,6 +13,10 @@
   ledger with `stu-ledger list`, `drop`, `promote` and `keep`, and `keep` counts the reviews an
   entry has survived. The fleet sweep counts open kata entries, `stu-ci-wait` records flaky reruns
   through it, and the groomer return's `LEDGER:` line accepts `project#id` refs.
+- In kata mode, a fallback file (an entry written while kata was unreachable) shows in
+  `stu-ledger list` as its path and takes `drop`, `promote` and `keep` like any entry: `keep`
+  records it in kata. `stu-ledger` resolves `RUN_HOME` from the repo (or `--repo`); outside a git
+  repository it needs `--inbox`, and refuses rather than writing to an unreviewed directory.
 
 ## 0.2.32
 

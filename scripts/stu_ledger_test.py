@@ -228,11 +228,13 @@ def test_kata_failures():
         rc, out, _ = e.run("drop", paths[0], "-m", "Dropped at review: written while kata was down and already fixed on main.")
         check("drop moves a fallback file to dropped/", (rc, os.path.isfile(os.path.join(
             e.inbox, "dropped", os.path.basename(paths[0])))), (0, True))
+        os.makedirs(os.path.join(e.inbox, "imported"), exist_ok=True)
+        open(os.path.join(e.inbox, "imported", os.path.basename(paths[1])), "w").write("older")
         rc, out, _ = e.run("keep", paths[1], "-m", "Still real; recorded in kata so the next review counts it.")
         issue = e.state_json()["issues"][-1]
         check("keep records a fallback file in kata, kept once, and moves it",
               (rc, out.startswith("LEDGER: proj#"), issue["metadata"].get("ledger.kept"),
-               os.path.isfile(os.path.join(e.inbox, "imported", os.path.basename(paths[1]))),
+               os.path.isfile(os.path.join(e.inbox, "imported", os.path.basename(paths[1])[:-3] + "-2.md")),
                [r for r in [l.split("\t")[0] for l in e.run("list")[1].splitlines()] if r.startswith("/")]),
               (0, True, "1", True, []))
         if os.geteuid() != 0:
@@ -289,6 +291,12 @@ def test_config_resolution():
                            env={k: v for k, v in e.env.items() if k != "STU_CONFIG"})
         check("outside a repo with no --inbox it refuses, never guesses",
               (p.returncode, os.path.exists(os.path.join(e.env["HOME"], ".stu"))), (3, False))
+        p = subprocess.run([sys.executable, LEDGER, "add", "--title", "Explicit inbox",
+                            "--inbox", os.path.join(outside, "inbox")], input="body",
+                           capture_output=True, text=True, cwd=outside,
+                           env={k: v for k, v in e.env.items() if k != "STU_CONFIG"})
+        check("outside a repo an explicit --inbox works for files",
+              (p.returncode, len(os.listdir(os.path.join(outside, "inbox")))), (0, 1))
         bare = os.path.join(tmp, "bare-proj")
         subprocess.run(["git", "init", "-q", bare], check=True)
         p = subprocess.run([sys.executable, LEDGER, "add", "--title", "No config here"], input="body",
