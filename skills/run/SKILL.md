@@ -89,8 +89,8 @@ coordinator does for a program of one run.
      program's coordinator handoff, `RUN_HOME/runs/<program name>/coordinator-handoff.md`, and
      resume as the fleet skill's "4. Context and handoff" says, with its live supervisors' agent
      ids and nonces. When it lists none but the board shows the run `live`, find that supervisor
-     with `stu-tree --nonce <the board's nonce>` (it searches every session) before anything
-     else; when the board shows no live run, follow the fleet skill from "1. Startup" with that
+     by the board's nonce, as the fleet skill's section 4 finds an inherited one, before
+     anything else; when the board shows no live run, follow the fleet skill from "1. Startup" with that
      program, whose `next` launches the queued run. No such file: stop with one line saying another coordinator holds that
      program and this session cannot find its live supervisors, and do nothing else. Never
      start a supervisor for it yourself.

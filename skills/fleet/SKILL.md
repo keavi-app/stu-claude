@@ -388,7 +388,8 @@ survive the handoff too ("When no run is live"). The next coordinator starts at 
 for each live supervisor it re-arms one deadline (operation 3) and checks it is still alive
 (operation 4). An inherited supervisor sends no completion notice to this session, so when its
 tree reads finished (`stu-tree --root <agent id>` searches every session, so it finds one
-launched from a previous coordinator's session; exit 1 means finished), read
+launched from a previous coordinator's session; exit 1 means finished; when the handoff lacks
+its agent id, `stu-tree --nonce <the board's nonce>` finds it the same way), read
 `<run-dir>/supervisor-return.txt` and record it as in section 2.
 
 **When no run is live,** work through the handoff's carried items in order. Dispatch any item
