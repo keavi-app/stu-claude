@@ -13,8 +13,8 @@
   stu-env fill [--pr N] [--sha SHA] [--slug OWNER/REPO] [--base BRANCH]
                             the command on stdin with {pr} {sha} {slug} {base} filled in; needs
                             no config. Refuses (exit 3) an unknown {word}, a placeholder with no
-                            value, a value outside its safe shape, or ${pr} ${sha} ${slug}
-                            ${base}; any other ${VAR} is left alone
+                            value, a value outside its safe shape, or a placeholder written
+                            ${pr}, { pr } or {{pr}}; any other ${VAR} is left alone
 
 Exit codes: 0 ok; 1 not in a git repo; 2 no config; 3 config invalid, ambiguous, no row
 matches, a mandatory key is missing, or no base branch resolves; 4 usage error.
@@ -280,7 +280,10 @@ def records(text):
     return out
 
 
-FILL_TOKEN = re.compile(r"(\$?)\{([A-Za-z_]+)\}")  # ${VAR} stays the shell's
+# A word in braces: `{` and a letter or `_`, then letters, digits, `_` or `-`. The optional `$`,
+# inner spaces and doubled braces are captured so a mistyped placeholder can be told apart from
+# the shell's ${VAR}, awk's `{ print }` and a regex count like `a{2}`, which are left alone.
+FILL_TOKEN = re.compile(r"(\$?)(\{?)\{(\s*)([A-Za-z_][A-Za-z0-9_-]*)(\s*)\}(\}?)")
 FILL_SHAPES = {
     "pr": re.compile(r"[0-9]+"),
     "sha": re.compile(r"[0-9a-f]{40}"),
@@ -292,14 +295,18 @@ FILL_SHAPES = {
 def fill(cmd, values):
     """-> cmd with each {name} replaced by values[name]. Raises ConfigError on an unknown
     {word}, a used placeholder with no value, or a value outside its shape (the values reach
-    a shell, so only these shapes are let through). ${VAR} is left to the shell, except
-    ${pr} ${sha} ${slug} ${base}: a mistyped placeholder would expand to an empty argument."""
+    a shell, so only these shapes are let through). A placeholder written another way
+    (${pr}, { pr }, {{pr}}) is refused, since it would reach the command unfilled; any other
+    ${VAR}, and a braced word with inner spaces such as awk's { print }, is left alone."""
     def sub(m):
-        dollar, name = m.group(1), m.group(2)
-        if dollar:
+        dollar, open2, lsp, name, rsp, close2 = m.groups()
+        if dollar or lsp or rsp or open2 or close2:
             if name in FILL_SHAPES:
-                raise ConfigError("fill: ${%s} is a shell variable here; write {%s}" % (name, name))
-            return m.group(0)
+                raise ConfigError("fill: %r is not a placeholder; write {%s}"
+                                  % (m.group(0), name))
+            if dollar or lsp or rsp:
+                return m.group(0)
+            raise ConfigError("fill: unknown placeholder %s" % m.group(0))
         if name not in FILL_SHAPES:
             raise ConfigError("fill: unknown placeholder {%s}" % name)
         v = values.get(name) or ""

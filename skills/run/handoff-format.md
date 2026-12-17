@@ -316,7 +316,7 @@ prototype, a diff file. A reference the owner cannot open is not a reference.>
 need not wait is row 7 and goes to `## Decisions taken` with its `[skim]` tag; an entry here is a
 park. While no line under a `## Answers` heading names the unit, the unit is held: it is in
 `PARKED_IDS` in every return, and nothing arms it, so it is in none of `CLOSED_IDS`, `MERGED_IDS`,
-`READY_IDS`, `PASSED_IDS`, `TAGGED_IDS`, `APPROVAL_IDS` or `INTEGRATED_IDS`, and no merge gate is
+`READY_IDS`, `PASSED_IDS`, `HUMAN_MERGE_IDS`, `TAGGED_IDS`, `APPROVAL_IDS` or `INTEGRATED_IDS`, and no merge gate is
 dispatched for it (no merge, no label, no direct push). **Building ahead is allowed:** the
 orchestrator may implement the unit and open or push its PR without dispatching the gate, then park
 it; the PR stays open and unarmed. After settle answers and unparks it, the next cycle resumes the

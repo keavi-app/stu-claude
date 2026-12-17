@@ -937,13 +937,17 @@ awaiting its owner's merge.
   (a typo would otherwise reach the command as literal text), a missing value (`{pr}` on a branch
   dispatch), or a value outside a plain number, SHA, slug or branch-name shape, since the result
   runs in a shell and a branch name may legally hold `;` or `$`. `${VAR}` is skipped so existing
-  rows keep working, except `${pr}`, `${sha}`, `${slug}` and `${base}`: review of this change found
+  rows keep working, except a placeholder written another way (`${pr}`, `{ pr }`, `{{pr}}`, and a
+  word with digits or hyphens such as `{pr2}`, which is an unknown placeholder): review of this change found
   that writing a placeholder the shell way is the likeliest typo, and the shell would expand it to
   an empty argument, so the command would run with the PR missing instead of being refused. Fail closed: a refused fill fails the row and the command never runs.
 - **A hold is a hand-off, not a pass.** A held PR takes exactly the report-only path: nothing is
   labelled, armed or merged, so a hold can never let a change land that a human was meant to see.
   It is a second, explicit condition, so a command that crashes or prints something unexpected
-  still fails the gate rather than reading as "needs a human".
+  still fails the gate rather than reading as "needs a human". On a label-handoff row whose label
+  also gates CI, review of this change found that the gate's OPEN path runs no CI row, so a hold
+  there would hand over a PR whose CI never ran; getting that CI means applying the label, which
+  arms the merge. A hold there fails the gate instead.
 - **A new return field, not a wider `PASSED_IDS`.** Letting `PASSED_IDS` close a direct or
   label-handoff unit would remove the `wrong-field-for-mode` guard that catches an orchestrator
   closing such a unit without a merge. `HUMAN_MERGE_IDS` is accepted only on those rows and

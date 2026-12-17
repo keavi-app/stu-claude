@@ -622,7 +622,7 @@ It prints one status line per affected ID and a terminal `OK` or `BLOCKED` line.
 Set operations on IDs you already hold; none requires reading anything.
 
 1. An ID in **any** of `CLOSED_IDS`, `REMAINING_IDS`, `PARKED_IDS`, `MERGED_IDS`, `READY_IDS`,
-   `PASSED_IDS`, `TAGGED_IDS`, `AFTER_PASS_FAILED`, `APPROVAL_IDS`, `WAITING_IDS`,
+   `PASSED_IDS`, `HUMAN_MERGE_IDS`, `TAGGED_IDS`, `AFTER_PASS_FAILED`, `APPROVAL_IDS`, `WAITING_IDS`,
    `INTEGRATED_IDS`, `INTEGRATING_IDS` that is not in the **issued** set -> **BLOCKED**, unless
    check 2 introduces it in this same return.
 2. A new ID anywhere without a `UNITS_CHANGED` line naming that exact ID and its parent, or a
@@ -674,10 +674,12 @@ Set operations on IDs you already hold; none requires reading anything.
    must be in the running union, accumulated across cycles, or in this return's `WAITING_IDS` as
    accepted by `stu-run-check`:
    - `completion: merged` — of `CLOSED_IDS` and the unit's closing field (`MERGED_IDS`, or
-     `PASSED_IDS` / `APPROVAL_IDS` where its row's closing table says so); `READY_IDS` alone never
-     completes a unit here. **Per unit, only for a unit whose row's `MERGE_MODE` is
-     `label-handoff`**, a unit with no accumulated `Merged:` entry is also -> **BLOCKED** (a run
-     that labelled its PRs and saw none land has not confirmed the merge this mode waits for).
+     `PASSED_IDS` / `HUMAN_MERGE_IDS` / `APPROVAL_IDS` where its row's closing table says so);
+     `READY_IDS` alone never completes a unit here. **Per unit, only for a unit whose row's
+     `MERGE_MODE` is `label-handoff`**, a unit with no accumulated `Merged:` entry is also ->
+     **BLOCKED** (a run that labelled its PRs and saw none land has not confirmed the merge this
+     mode waits for), unless the unit closed by `HUMAN_MERGE_IDS`: a held PR was never labelled,
+     and its merge is the owner's.
      A unit on a direct-merge or report-only row has no such clause.
    - `completion: ready` — of `CLOSED_IDS`, `MERGED_IDS`, and `READY_IDS`; a label applied at a
      verified SHA is enough to close the run.

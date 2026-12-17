@@ -823,8 +823,13 @@ def test_fill():
     check("fill leaves shell and awk braces", stu_env.fill("echo ${HOME} | awk '{print $1}'", {}),
           "echo ${HOME} | awk '{print $1}'")
     check("fill leaves ${PR} and $pr", stu_env.fill("x ${PR} $pr {pr}", vals), "x ${PR} $pr 12")
+    check("fill leaves awk spaces, regex counts and ${VAR-default}",
+          stu_env.fill("awk '{ print }' | grep -E 'a{2}' x{1,3} ${HOME-x} {pr}", vals),
+          "awk '{ print }' | grep -E 'a{2}' x{1,3} ${HOME-x} 12")
     for cmd, values, want in (("x {prr}", vals, "unknown placeholder {prr}"),
                               ("x {PR}", vals, "unknown placeholder {PR}"),
+                              ("x {pr2}", vals, "unknown placeholder {pr2}"),
+                              ("x {sha_1}", vals, "unknown placeholder {sha_1}"),
                               ("x {pr}", {"sha": sha}, "{pr} has no value"),
                               ("x {pr}", {"pr": ""}, "{pr} has no value"),
                               ("x {base}", {"base": "main;rm -rf ~"}, "not a safe base"),
@@ -832,8 +837,16 @@ def test_fill():
                               ("x {sha}", {"sha": sha[:12]}, "not a safe sha"),
                               ("x {slug}", {"slug": "acme"}, "not a safe slug"),
                               ("x {slug}", {"slug": "-o/app"}, "not a safe slug"),
-                              ("x ${pr}", vals, "${pr} is a shell variable here"),
-                              ("x ${sha}", vals, "${sha} is a shell variable here")):
+                              ("x ${pr}", vals, "write {pr}"),
+                              ("x ${sha}", vals, "write {sha}"),
+                              ("x { pr }", vals, "write {pr}"),
+                              ("x {pr }", vals, "write {pr}"),
+                              ("x {{pr}}", vals, "write {pr}"),
+                              ("x {{name}}", vals, "unknown placeholder {{name}}"),
+                              ("x {pr1}", vals, "unknown placeholder {pr1}"),
+                              ("x {PR_1}", vals, "unknown placeholder {PR_1}"),
+                              ("x {sha256}", vals, "unknown placeholder {sha256}"),
+                              ("x {pr-x}", vals, "unknown placeholder {pr-x}")):
         try:
             got = stu_env.fill(cmd, values)
         except stu_env.ConfigError as e:

@@ -177,11 +177,11 @@ One record per row, written `### <row name>`, then:
   also: brief, implementer, reviewer   -- optional; the other seats a rule also applies to
 Both `run` and `pass` are mandatory; a row missing one fails the gate as a config error. A row
 that matches neither `pass` nor `hold`, or cannot run, fails the gate. A held row on a branch
-dispatch (no PR) fails it too.
+dispatch (no PR) fails it too, as does one on a label-handoff row whose label also gates CI.
 `run` may use {pr} (the PR number), {sha} (the evaluated commit, full), {slug} (owner/repo)
 and {base} (the base branch); the gate fills them with `stu-env fill`. A row that uses {pr}
-fails on a branch dispatch. Any other {word} fails the row, and so does ${pr}, ${sha},
-${slug} or ${base} (a mistyped placeholder); any other ${VAR} is left to the shell.
+fails on a branch dispatch. Any other {word} fails the row, and so does a placeholder written
+another way (${pr}, { pr }, {{pr}}); any other ${VAR} is left to the shell.
 
 For shape (indented so it is not a heading):
   ### docs-built

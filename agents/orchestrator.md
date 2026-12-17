@@ -446,6 +446,9 @@ identification only; the gate verifies both and without them returns `not in sco
 
 - **report-only** — the gate neither merges nor labels; on PASS it returns `HUMAN_MERGE:` for the
   owner to act on.
+- **a hold, on a direct or label-handoff PR** — when an extra gate row's `hold:` matches, the gate
+  takes the report-only path instead of its mode's action: `HUMAN_MERGE:` with `REASON: held:
+  ...`. Relay it as `HUMAN_MERGE_IDS` ("Relaying a gate return"); it is not a protocol error.
 - **direct-push** — a branch dispatch (no PR): on PASS the gate pushes the reviewed SHA to the
   base itself and returns `LANDED: <sha>`.
 - **before-push** — a branch dispatch (no PR) for a row whose `HUMAN_CHECKPOINTS` contains
@@ -522,7 +525,7 @@ return.
 closing field for that unit's row (the closing table in the run skill's `SKILL.md`, "`CLOSED_IDS`,
 defined"), the ID goes in `CLOSED_IDS` and NOT in `REMAINING_IDS`, `PARKED_IDS` or
 `INTEGRATING_IDS`. A report-only
-`PASSED_IDS` entry left in `REMAINING_IDS` costs the run a whole cycle to close it, and
+`PASSED_IDS` entry (or a held `HUMAN_MERGE_IDS` one) left in `REMAINING_IDS` costs the run a whole cycle to close it, and
 `stu-run-check` blocks it as `closed-but-remaining`. The one exception is an `AFTER_PASS_FAILED`
 entry for the same ID: it keeps the unit outstanding, so the ID stays in `REMAINING_IDS` beside its
 gate field and is not in `CLOSED_IDS`. `READY_IDS` on a label-handoff row under

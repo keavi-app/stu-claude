@@ -186,8 +186,8 @@ Known limits:
 - The pre-push hook names the plugin copy that installed it. After a plugin update removes that
   copy, `stu-pre-push --check` reports `MISSING` and pushes from that repo are refused with a
   repair line; rerun `stu-pre-push --install` from the current plugin.
-- `PASSED_IDS`, `APPROVAL_IDS` and `READY_IDS` prove a state of the forge or git, not that the
-  gate passed; an orchestrator holding forge access could fabricate that state.
+- `PASSED_IDS`, `HUMAN_MERGE_IDS`, `APPROVAL_IDS` and `READY_IDS` prove a state of the forge or
+  git, not that the gate passed; an orchestrator holding forge access could fabricate that state.
 - The `!` approval channel could not be verified in a headless session; confirm it works in
   yours before relying on it.
 
