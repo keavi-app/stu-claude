@@ -496,7 +496,8 @@ EOF
 
 Leave out `--pr` on a branch dispatch (there is no PR). It prints the command with `{sha}` (the
 SHA you are evaluating, full length), `{slug}`, `{base}` (the scope-verified base) and `{pr}`
-filled in; `${VAR}` is left to the shell. Any other exit (an unknown `{word}`, `{pr}` on a branch
+filled in; `${VAR}` is left to the shell, except `${pr}`, `${sha}`, `${slug}` and `${base}`, which it
+refuses as mistyped placeholders. Any other exit (an unknown `{word}`, `{pr}` on a branch
 dispatch, a value it will not pass to a shell) is a row `FAIL` quoting its stderr line: never run
 the unfilled command. Run what it printed from the worktree, capturing the output. `pass:
 exit0` holds when the command exits 0; `pass: contains <text>` holds when its combined output
@@ -509,7 +510,8 @@ other row as usual; a FAIL anywhere is still `GATE: FAIL`. If the gate would oth
 PASSes held: on a PR dispatch, whatever the mode, do exactly what report-only does ("Report-only
 mode") in place of the mode's own action. Nothing is commented, labelled, armed, merged or
 locked, and `REASON` is `held: <row>: <the command's output, on one line>` (every held row, when
-several hold). On a branch dispatch a held row is `GATE: FAIL`, `REASON: held: <row>: ... (no PR to
+several hold). A held PASS is a PASS for after-pass steps, as on report-only: `when: pass` steps
+run, and `when: landed` steps and the tag step do not (nothing landed). On a branch dispatch a held row is `GATE: FAIL`, `REASON: held: <row>: ... (no PR to
 hand to the owner)`. A row that neither passes nor holds, or a command you could not run, is
 `GATE: FAIL` naming the record and quoting what it printed.
 

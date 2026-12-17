@@ -180,7 +180,8 @@ that matches neither `pass` nor `hold`, or cannot run, fails the gate. A held ro
 dispatch (no PR) fails it too.
 `run` may use {pr} (the PR number), {sha} (the evaluated commit, full), {slug} (owner/repo)
 and {base} (the base branch); the gate fills them with `stu-env fill`. A row that uses {pr}
-fails on a branch dispatch. Any other {word} fails the row; ${VAR} is left to the shell.
+fails on a branch dispatch. Any other {word} fails the row, and so does ${pr}, ${sha},
+${slug} or ${base} (a mistyped placeholder); any other ${VAR} is left to the shell.
 
 For shape (indented so it is not a heading):
   ### docs-built

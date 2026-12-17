@@ -937,7 +937,9 @@ awaiting its owner's merge.
   (a typo would otherwise reach the command as literal text), a missing value (`{pr}` on a branch
   dispatch), or a value outside a plain number, SHA, slug or branch-name shape, since the result
   runs in a shell and a branch name may legally hold `;` or `$`. `${VAR}` is skipped so existing
-  rows keep working. Fail closed: a refused fill fails the row and the command never runs.
+  rows keep working, except `${pr}`, `${sha}`, `${slug}` and `${base}`: review of this change found
+  that writing a placeholder the shell way is the likeliest typo, and the shell would expand it to
+  an empty argument, so the command would run with the PR missing instead of being refused. Fail closed: a refused fill fails the row and the command never runs.
 - **A hold is a hand-off, not a pass.** A held PR takes exactly the report-only path: nothing is
   labelled, armed or merged, so a hold can never let a change land that a human was meant to see.
   It is a second, explicit condition, so a command that crashes or prints something unexpected
@@ -946,3 +948,10 @@ awaiting its owner's merge.
   label-handoff unit would remove the `wrong-field-for-mode` guard that catches an orchestrator
   closing such a unit without a merge. `HUMAN_MERGE_IDS` is accepted only on those rows and
   takes the same forge evidence as `PASSED_IDS`.
+- **A held PR closes its unit, even under `completion: merged`.** A `READY_IDS` unit stays open
+  under `merged` because the merge is still the run's to finish: the auto-merge actor lands it with
+  no one's help. A held PR is the opposite: the run has handed the merge to a human on purpose, and
+  keeping the unit open would leave the run waiting on a decision it was told not to make. It
+  closes as a report-only `PASSED_IDS` unit does. The cost is that a run can end `DONE` with held
+  PRs unmerged, and a unit with `after:` on one waits as `predecessor-not-landed` until a human
+  merges it; the `REASON: held: ...` line and the `Passed:` entry say which PRs those are.

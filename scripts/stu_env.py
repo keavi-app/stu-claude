@@ -13,7 +13,8 @@
   stu-env fill [--pr N] [--sha SHA] [--slug OWNER/REPO] [--base BRANCH]
                             the command on stdin with {pr} {sha} {slug} {base} filled in; needs
                             no config. Refuses (exit 3) an unknown {word}, a placeholder with no
-                            value, or a value outside its safe shape; ${VAR} is left alone
+                            value, a value outside its safe shape, or ${pr} ${sha} ${slug}
+                            ${base}; any other ${VAR} is left alone
 
 Exit codes: 0 ok; 1 not in a git repo; 2 no config; 3 config invalid, ambiguous, no row
 matches, a mandatory key is missing, or no base branch resolves; 4 usage error.
@@ -279,11 +280,11 @@ def records(text):
     return out
 
 
-FILL_TOKEN = re.compile(r"(?<!\$)\{([A-Za-z_]+)\}")  # ${VAR} stays the shell's
+FILL_TOKEN = re.compile(r"(\$?)\{([A-Za-z_]+)\}")  # ${VAR} stays the shell's
 FILL_SHAPES = {
     "pr": re.compile(r"[0-9]+"),
     "sha": re.compile(r"[0-9a-f]{40}"),
-    "slug": re.compile(r"[A-Za-z0-9._-]+/[A-Za-z0-9._-]+"),
+    "slug": re.compile(r"[A-Za-z0-9._][A-Za-z0-9._-]*/[A-Za-z0-9._-]+"),
     "base": re.compile(r"[A-Za-z0-9._][A-Za-z0-9._/-]*"),
 }
 
@@ -291,9 +292,14 @@ FILL_SHAPES = {
 def fill(cmd, values):
     """-> cmd with each {name} replaced by values[name]. Raises ConfigError on an unknown
     {word}, a used placeholder with no value, or a value outside its shape (the values reach
-    a shell, so only these shapes are let through)."""
+    a shell, so only these shapes are let through). ${VAR} is left to the shell, except
+    ${pr} ${sha} ${slug} ${base}: a mistyped placeholder would expand to an empty argument."""
     def sub(m):
-        name = m.group(1)
+        dollar, name = m.group(1), m.group(2)
+        if dollar:
+            if name in FILL_SHAPES:
+                raise ConfigError("fill: ${%s} is a shell variable here; write {%s}" % (name, name))
+            return m.group(0)
         if name not in FILL_SHAPES:
             raise ConfigError("fill: unknown placeholder {%s}" % name)
         v = values.get(name) or ""

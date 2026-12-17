@@ -7,14 +7,19 @@
   the new `stu-env fill`, so a row that asks an outside service about the PR no longer has to
   find the PR and SHA itself. An unknown `{word}`, `{pr}` on a branch dispatch, or a value that is
   not a plain number, SHA, slug or branch name fails the row (or the step) rather than running
-  the command. `${VAR}` is left to the shell.
+  the command. `${pr}`, `${sha}`, `${slug}` and `${base}` are refused as mistyped placeholders
+  (the shell would expand them to an empty argument); any other `${VAR}` is left to the shell.
+  **Upgrading:** filling now applies to every existing extra-row `run:` and after-pass `run:` and
+  `check:`, so one holding a bare `{word}` (awk's `'{print}'`, jq's `'{name}'`) now fails where it
+  used to run. Move such a command into a script. `{print $1}` and `${VAR}` are unaffected.
 - An extra gate row can hold a PR for a human instead of failing it. The new optional key
   `hold: exit <n> | contains <text>` names a second outcome: when `pass` does not hold but `hold`
   does, and every other row passes, the gate hands the PR to the owner exactly as report-only
   does (`HUMAN_MERGE:`, the row and its output in `REASON`), whatever the row's merge mode. The
   orchestrator relays it as the new `HUMAN_MERGE_IDS` field, which `stu-run-check` accepts on a
   direct or label-handoff row and closes like `PASSED_IDS`. A row that matches neither still
-  fails the gate.
+  fails the gate. A held PR closes its unit without merging, also under `completion: merged`, and
+  `when: pass` after-pass steps run on a held PASS as they do on report-only.
 - `stu-run-check` no longer warns on Python 3.13 and later (a positional `maxsplit`), which broke
   four checks there.
 

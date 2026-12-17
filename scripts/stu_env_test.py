@@ -822,6 +822,7 @@ def test_fill():
           "score acme/app 12 %s --base release/1.x" % sha)
     check("fill leaves shell and awk braces", stu_env.fill("echo ${HOME} | awk '{print $1}'", {}),
           "echo ${HOME} | awk '{print $1}'")
+    check("fill leaves ${PR} and $pr", stu_env.fill("x ${PR} $pr {pr}", vals), "x ${PR} $pr 12")
     for cmd, values, want in (("x {prr}", vals, "unknown placeholder {prr}"),
                               ("x {PR}", vals, "unknown placeholder {PR}"),
                               ("x {pr}", {"sha": sha}, "{pr} has no value"),
@@ -829,7 +830,10 @@ def test_fill():
                               ("x {base}", {"base": "main;rm -rf ~"}, "not a safe base"),
                               ("x {base}", {"base": "-x"}, "not a safe base"),
                               ("x {sha}", {"sha": sha[:12]}, "not a safe sha"),
-                              ("x {slug}", {"slug": "acme"}, "not a safe slug")):
+                              ("x {slug}", {"slug": "acme"}, "not a safe slug"),
+                              ("x {slug}", {"slug": "-o/app"}, "not a safe slug"),
+                              ("x ${pr}", vals, "${pr} is a shell variable here"),
+                              ("x ${sha}", vals, "${sha} is a shell variable here")):
         try:
             got = stu_env.fill(cmd, values)
         except stu_env.ConfigError as e:
