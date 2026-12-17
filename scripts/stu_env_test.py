@@ -826,6 +826,9 @@ def test_fill():
     check("fill leaves awk spaces, regex counts and ${VAR-default}",
           stu_env.fill("awk '{ print }' | grep -E 'a{2}' x{1,3} ${HOME-x} {pr}", vals),
           "awk '{ print }' | grep -E 'a{2}' x{1,3} ${HOME-x} 12")
+    check("fill keeps a JSON brace next to a placeholder",
+          stu_env.fill("""curl -d '{"n":{pr}}' ${x:-{pr}} {"a":{{pr}""", vals),
+          """curl -d '{"n":12}' ${x:-12} {"a":{12""")
     for cmd, values, want in (("x {prr}", vals, "unknown placeholder {prr}"),
                               ("x {PR}", vals, "unknown placeholder {PR}"),
                               ("x {pr2}", vals, "unknown placeholder {pr2}"),

@@ -300,7 +300,12 @@ def fill(cmd, values):
     ${VAR}, and a braced word with inner spaces such as awk's { print }, is left alone."""
     def sub(m):
         dollar, open2, lsp, name, rsp, close2 = m.groups()
-        if dollar or lsp or rsp or open2 or close2:
+        if not (open2 and close2):
+            # One extra brace alone is the command's own ({"n":{pr}}), not a doubled placeholder.
+            pre, post, open2, close2 = open2, close2, "", ""
+        else:
+            pre = post = ""
+        if dollar or lsp or rsp or open2:
             if name in FILL_SHAPES:
                 raise ConfigError("fill: %r is not a placeholder; write {%s}"
                                   % (m.group(0), name))
@@ -314,7 +319,7 @@ def fill(cmd, values):
             raise ConfigError("fill: {%s} has no value on this dispatch" % name)
         if not FILL_SHAPES[name].fullmatch(v):
             raise ConfigError("fill: {%s} value %r is not a safe %s" % (name, v, name))
-        return v
+        return pre + v + post
     return FILL_TOKEN.sub(sub, cmd)
 
 
