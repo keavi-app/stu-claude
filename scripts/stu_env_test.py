@@ -815,6 +815,60 @@ def test_sections_records_commands():
     check("records unit", stu_env.records("x\n### n\nk: v:w\n"), [{"name": "n", "k": "v:w"}])
 
 
+def test_fill():
+    sha = "a" * 40
+    vals = {"pr": "12", "sha": sha, "slug": "acme/app", "base": "release/1.x"}
+    check("fill all four", stu_env.fill("score {slug} {pr} {sha} --base {base}", vals),
+          "score acme/app 12 %s --base release/1.x" % sha)
+    check("fill leaves shell and awk braces", stu_env.fill("echo ${HOME} | awk '{print $1}'", {}),
+          "echo ${HOME} | awk '{print $1}'")
+    check("fill leaves ${PR} and $pr", stu_env.fill("x ${PR} $pr {pr}", vals), "x ${PR} $pr 12")
+    check("fill leaves awk spaces, regex counts and ${VAR-default}",
+          stu_env.fill("awk '{ print }' | grep -E 'a{2}' x{1,3} ${HOME-x} {pr}", vals),
+          "awk '{ print }' | grep -E 'a{2}' x{1,3} ${HOME-x} 12")
+    check("fill keeps a JSON brace next to a placeholder",
+          stu_env.fill("""curl -d '{"n":{pr}}' ${x:-{pr}} {"a":{{pr}""", vals),
+          """curl -d '{"n":12}' ${x:-12} {"a":{12""")
+    for cmd, values, want in (("x {prr}", vals, "unknown placeholder {prr}"),
+                              ("x {PR}", vals, "unknown placeholder {PR}"),
+                              ("x {pr2}", vals, "unknown placeholder {pr2}"),
+                              ("x {sha_1}", vals, "unknown placeholder {sha_1}"),
+                              ("x {pr}", {"sha": sha}, "{pr} has no value"),
+                              ("x {pr}", {"pr": ""}, "{pr} has no value"),
+                              ("x {base}", {"base": "main;rm -rf ~"}, "not a safe base"),
+                              ("x {base}", {"base": "-x"}, "not a safe base"),
+                              ("x {sha}", {"sha": sha[:12]}, "not a safe sha"),
+                              ("x {slug}", {"slug": "acme"}, "not a safe slug"),
+                              ("x {slug}", {"slug": "-o/app"}, "not a safe slug"),
+                              ("x ${pr}", vals, "write {pr}"),
+                              ("x ${sha}", vals, "write {sha}"),
+                              ("x { pr }", vals, "write {pr}"),
+                              ("x {pr }", vals, "write {pr}"),
+                              ("x {{pr}}", vals, "write {pr}"),
+                              ("x {{name}}", vals, "unknown placeholder {{name}}"),
+                              ("x {pr1}", vals, "unknown placeholder {pr1}"),
+                              ("x {PR_1}", vals, "unknown placeholder {PR_1}"),
+                              ("x {sha256}", vals, "unknown placeholder {sha256}"),
+                              ("x {pr-x}", vals, "unknown placeholder {pr-x}")):
+        try:
+            got = stu_env.fill(cmd, values)
+        except stu_env.ConfigError as e:
+            got = str(e)
+        check("fill refuses %r with %r" % (cmd, values), want in got, True)
+    p = subprocess.run([sys.executable, SCRIPT, "fill", "--pr", "7", "--sha", sha],
+                       input="gate-score {pr} {sha}\n", capture_output=True, text=True)
+    check("fill cli", (p.returncode, p.stdout), (0, "gate-score 7 %s\n" % sha))
+    p = subprocess.run([sys.executable, SCRIPT, "fill", "--sha", sha],
+                       input="gate-score {pr}\n", capture_output=True, text=True)
+    check("fill cli refuses a missing value", (p.returncode, p.stdout, "{pr}" in p.stderr),
+          (3, "", True))
+    p = subprocess.run([sys.executable, SCRIPT, "fill", "--tag", "x"],
+                       input="x\n", capture_output=True, text=True)
+    check("fill cli unknown flag", p.returncode, 4)
+    p = subprocess.run([sys.executable, SCRIPT, "fill"], input="", capture_output=True, text=True)
+    check("fill cli empty stdin", p.returncode, 4)
+
+
 def test_in_process_api():
     with tempfile.TemporaryDirectory() as tmp:
         plain = os.path.join(tmp, "plain")
@@ -1095,7 +1149,7 @@ def test_owner_hold_key():
 for t in (test_review_round_one, test_flat_config_equivalence, test_flat_merge_mode, test_flat_frontmatter_row_keys,
           test_family_resolution, test_prefix_collision, test_two_claims,
           test_mandatory_and_structure, test_sibling_isolation, test_family_only_section_from_sibling, test_judgment_model_family_only, test_exit_codes,
-          test_base_resolution, test_remotes_and_host, test_sections_records_commands,
+          test_base_resolution, test_remotes_and_host, test_sections_records_commands, test_fill,
           test_in_process_api, test_config_path_exported,
           test_defaults_from_main_checkout, test_resolves_main_checkout_from_worktree,
           test_no_github_remote, test_same_dirname_distinct_slugs,

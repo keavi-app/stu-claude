@@ -58,6 +58,8 @@ reads empty; entries split on `,` unless noted):
                     `BLOCKED ready-needs-pr-and-sha`. A flat label-handoff run's return
                     changes accordingly, exactly as MERGED_IDS gains `@<sha>`.
   PASSED_IDS:       <id>@<slug>#<pr>@<sha>, ...
+  HUMAN_MERGE_IDS:  <id>@<slug>#<pr>@<sha>, ...  a gate PASS that an extra gate row's `hold`
+                    turned into a human merge on a direct or label-handoff row
   TAGGED_IDS:       <id>=<tag>@<sha>, ...
   AFTER_PASS_FAILED: <id> <step>, ...
   WAITING_IDS:      <id> needs: <action> <ref>; ...        (entries split on `;`)
@@ -111,14 +113,15 @@ UNITS_CHANGED / UNITS_ADDED. The unit table never widens it (an objective given 
 number has no table), so a unit that is in the table but not yet in `Units issued` is
 `BLOCKED not-issued`. Every ID in a field must be in the issued set.
 Affected IDs (one line each, first-seen order over the fields below) are those in CLOSED_IDS,
-MERGED_IDS, READY_IDS, PASSED_IDS, APPROVAL_IDS, INTEGRATED_IDS, TAGGED_IDS, MOVED_IDS,
-WAITING_IDS and AFTER_PASS_FAILED. Status precedence BLOCKED > OPEN > WAITING > CLOSED.
+MERGED_IDS, READY_IDS, PASSED_IDS, HUMAN_MERGE_IDS, APPROVAL_IDS, INTEGRATED_IDS, TAGGED_IDS,
+MOVED_IDS, WAITING_IDS and AFTER_PASS_FAILED. Status precedence BLOCKED > OPEN > WAITING > CLOSED.
 
 Closing, by the unit's row (field = the gate field that closes it):
   merge_mode direct / direct-push   MERGED_IDS
   label-handoff                     READY_IDS or MERGED_IDS under completion ready or
                                     integrated (the final unit), MERGED_IDS under merged
   report-only (mode: pr-only)       PASSED_IDS
+  direct or label-handoff, held     HUMAN_MERGE_IDS (not before-push; see the gate's `hold`)
   human_checkpoints before-push     APPROVAL_IDS (leg 1) or PASSED_IDS (leg 2, report-only
                                     rows only); MERGED_IDS and READY_IDS never close it
   completion: integrated, any row   INTEGRATED_IDS
@@ -152,8 +155,8 @@ Closing, by the unit's row (field = the gate field that closes it):
   OWNER_HOLD says: owner-only (default) skips an entry only when its `Why it is the owner's:` line
   names rows and none is 2-6 (a missing or unreadable row holds), any-question holds every entry,
   none holds nothing. A UNITS_CHANGED that splits a held unit is blocked too. A held
-  unit in CLOSED_IDS, MERGED_IDS, READY_IDS, PASSED_IDS, TAGGED_IDS, APPROVAL_IDS, INTEGRATED_IDS or
-  AFTER_PASS_FAILED, or missing from PARKED_IDS, is `BLOCKED owner-question-not-held` (a unit the
+  unit in CLOSED_IDS, MERGED_IDS, READY_IDS, PASSED_IDS, HUMAN_MERGE_IDS, TAGGED_IDS, APPROVAL_IDS,
+  INTEGRATED_IDS or AFTER_PASS_FAILED, or missing from PARKED_IDS, is `BLOCKED owner-question-not-held` (a unit the
   scoreboard's `Closed:` already lists is exempt). The check detects; it cannot undo an arming.
   Leg 2 of a before-push unit: a PASSED_IDS entry on a before-push row needs an approvals
   record for exactly that id and sha, else `BLOCKED leg2-unapproved`. A MERGED_IDS or
@@ -162,7 +165,8 @@ Closing, by the unit's row (field = the gate field that closes it):
   is the wrong field for it too): it blocks loudly rather than closing without the gate.
 
 <how> tokens, joined with `,` when several apply: merged-on-base, approval-branch-at-sha,
-integrated, tagged, no-pr, passed:<slug>#<pr>@<sha12>, ready-labelled:<slug>#<pr> (with
+integrated, tagged, no-pr, passed:<slug>#<pr>@<sha12>, human-merge:<slug>#<pr>@<sha12>,
+ready-labelled:<slug>#<pr> (with
 auto-merge-on or auto-merge-off). <why> tokens (OPEN): after-pass-failed:<step>, moved,
 ready-labelled:<slug>#<pr>,auto-merge-<on|off>.
 Reason codes (BLOCKED): non-full-sha, not-issued, park-row, wrong-field-for-mode,
@@ -170,7 +174,8 @@ merged-needs-sha, merged-not-on-base, approval-needs-branch-and-sha, approval-br
 approval-repeat, integrated-needs-sha, integrated-not-on-base, tag-malformed,
 tag-peel-mismatch, tag-without-merged-sha, tag-sha-not-merged-sha, malformed-entry,
 closed-without-gate-field, passed-needs-pr-and-sha, passed-other-slug, passed-wrong-sha,
-passed-pr-closed, ready-needs-pr-and-sha, ready-other-slug, ready-wrong-sha, ready-pr-closed,
+passed-pr-closed, human-merge-needs-pr-and-sha, human-merge-other-slug,
+human-merge-wrong-sha, human-merge-pr-closed, ready-needs-pr-and-sha, ready-other-slug, ready-wrong-sha, ready-pr-closed,
 ready-label-absent, leg2-unapproved, waiting-without-after, waiting-predecessor-not-closed,
 waiting-predecessor-landed, predecessor-not-landed, predecessor-not-tagged,
 predecessor-unverified, predecessor-moved-head, closed-but-remaining,
@@ -185,7 +190,8 @@ Evidence (what each check proves):
                  id and sha repeat an `Awaiting approval:` entry is `approval-repeat` (leg 1
                  cannot be returned twice).
   PASSED_IDS     `stu-forge pr-state`: the PR is in the row's slug, its head is exactly the sha
-                 and it is not closed unmerged.
+                 and it is not closed unmerged. HUMAN_MERGE_IDS takes the same test, and the
+                 supervisor accumulates both into the scoreboard's `Passed:` line.
   READY_IDS      the same pr-state test, and `stu-forge claim-state` says the row's
                  CI_MERGE_LABEL is present on the PR (an empty CI_MERGE_LABEL is exit 3).
   WAITING_IDS    judged only by this test: the unit has `after:`; its predecessor is closed (in
@@ -209,8 +215,8 @@ Evidence (what each check proves):
 Base branches: a MERGED_IDS entry is judged against the row's base plus the `Base branch:`
 names for that row; the line is split on commas, so a branch name or note holding a comma is
 misread (stated limitation).
-Residual, stated plainly: PASSED_IDS, APPROVAL_IDS and READY_IDS prove a state of the forge or
-of git, not that the gate passed; an orchestrator holding `gh` could fabricate that state.
+Residual, stated plainly: PASSED_IDS, HUMAN_MERGE_IDS, APPROVAL_IDS and READY_IDS prove a
+state of the forge or of git, not that the gate passed; an orchestrator holding `gh` could fabricate that state.
 The gate's provenance comment (label-handoff) is the only gate-side record today. For READY_IDS
 the label is required and AUTO_MERGE is reported, not required (no config key says whether a
 row uses native auto-merge). This tool does not read the claims file.
@@ -236,8 +242,10 @@ import judgment_return  # noqa: E402
 GH_VERBS = ("pr-state", "claim-state", "landed")
 PR_ENTRY = re.compile(r"^([^#@\s/]+/[^#@\s/]+)#([0-9]+)@(\S*)$")
 FULL_SHA = re.compile(r"[0-9a-f]{40}")
-GATE_FIELDS = ("MERGED_IDS", "READY_IDS", "PASSED_IDS", "APPROVAL_IDS", "INTEGRATED_IDS")
-ORDER = ("CLOSED_IDS", "MERGED_IDS", "READY_IDS", "PASSED_IDS", "APPROVAL_IDS",
+GATE_FIELDS = ("MERGED_IDS", "READY_IDS", "PASSED_IDS", "HUMAN_MERGE_IDS", "APPROVAL_IDS",
+               "INTEGRATED_IDS")
+PR_FIELDS = ("READY_IDS", "PASSED_IDS", "HUMAN_MERGE_IDS")
+ORDER = ("CLOSED_IDS", "MERGED_IDS", "READY_IDS", "PASSED_IDS", "HUMAN_MERGE_IDS", "APPROVAL_IDS",
          "INTEGRATED_IDS", "TAGGED_IDS", "MOVED_IDS", "WAITING_IDS", "AFTER_PASS_FAILED")
 COMPLETIONS = ("ready", "merged", "integrated")
 PREFIX = re.compile(r"^([^#:\s]+)[#:]\S")
@@ -587,10 +595,10 @@ def gather(fields):
         if field == "CLOSED_IDS":
             for r in items(raw):
                 add(field, r)
-        elif field in ("MERGED_IDS", "INTEGRATED_IDS", "MOVED_IDS", "READY_IDS", "PASSED_IDS"):
+        elif field in ("MERGED_IDS", "INTEGRATED_IDS", "MOVED_IDS") + PR_FIELDS:
             for r in items(raw):
                 ident, at, rest = r.partition("@")
-                if field in ("READY_IDS", "PASSED_IDS"):
+                if field in PR_FIELDS:
                     add(field, ident, raw=rest if at else None)
                 else:
                     add(field, ident, sha=rest if at else None)
@@ -630,6 +638,9 @@ def allowed_fields(chk, e, ident, got):
         # returns LANDED (the auto-merge actor beat it to the merge) records the landing.
         allowed = set(["MERGED_IDS"] if chk.completion(e) == "merged"
                       else ["READY_IDS", "MERGED_IDS"])
+    if mm in ("direct", "label-handoff") and not before_push(e):
+        # An extra gate row's hold turned this PR's merge into the owner's.
+        allowed.add("HUMAN_MERGE_IDS")
     if before_push(e):
         # Only the plan's two fields close a before-push row; MERGED_IDS and READY_IDS are
         # the wrong field here whatever the merge mode.
@@ -696,7 +707,7 @@ def pred_landing(chk, pid, got):
     for sha in shas:
         if full(sha):
             return ("landed", sha) if chk.on_base(e, sha) else ("not-landed", sha)
-    prs = pr_entries(chk, pid, got, ("PASSED_IDS",), "passed")
+    prs = pr_entries(chk, pid, got, ("PASSED_IDS", "HUMAN_MERGE_IDS"), "passed")
     prs += pr_entries(chk, pid, got, ("READY_IDS",), "readied")
     for slug, pr, sha in prs:
         if slug.lower() != e["REPO_SLUG"].lower():
@@ -757,7 +768,7 @@ def pred_status(chk, ident, got):
 
 
 def check_pr_entry(chk, u, e, ident, field, en, closes=True):
-    f = field[:-4].lower()  # passed | ready
+    f = field[:-4].lower().replace("_", "-")  # passed | ready | human-merge
     m = PR_ENTRY.match(en.get("raw") or "")
     if not m:
         u.block("%s-needs-pr-and-sha" % f, "%s entry for %s needs <id>@<slug>#<pr>@<sha>"
@@ -786,8 +797,8 @@ def check_pr_entry(chk, u, e, ident, field, en, closes=True):
             slug, pr, st.get("HEAD_SHA"), sha))
     elif st.get("STATE") == "closed":
         u.block("%s-pr-closed" % f, "PR %s#%s is closed unmerged" % (slug, pr))
-    elif field == "PASSED_IDS":
-        u.add_closed("passed:%s#%s@%s" % (slug, pr, sha[:12]))
+    elif field != "READY_IDS":
+        u.add_closed("%s:%s#%s@%s" % (f, slug, pr, sha[:12]))
     else:
         cs = chk.forge("claim-state", e, slug=slug, pr=pr, label=label)
         if cs.get("LABEL") != "present":
@@ -862,7 +873,7 @@ def evaluate(chk, ident, got, issued, awaiting, held):
             else:
                 u.block("merged-not-on-base", "%s is not an ancestor of the base of %s"
                         % (en["sha"], e["REPO_NAME"]))
-    for field in ("READY_IDS", "PASSED_IDS"):
+    for field in PR_FIELDS:
         if field in allowed or field in tracking:
             for en in got.get(field, {}).get(ident, []):
                 check_pr_entry(chk, u, e, ident, field, en, closes=field in allowed)
@@ -959,8 +970,8 @@ def evaluate(chk, ident, got, issued, awaiting, held):
 
 # ---- owner-question hold ----------------------------------------------------------------
 
-ARMING_FIELDS = ("CLOSED_IDS", "MERGED_IDS", "READY_IDS", "PASSED_IDS", "TAGGED_IDS",
-                 "APPROVAL_IDS", "INTEGRATED_IDS", "AFTER_PASS_FAILED")
+ARMING_FIELDS = ("CLOSED_IDS", "MERGED_IDS", "READY_IDS", "PASSED_IDS", "HUMAN_MERGE_IDS",
+                 "TAGGED_IDS", "APPROVAL_IDS", "INTEGRATED_IDS", "AFTER_PASS_FAILED")
 _Q_SPLIT = re.compile(r"\s+(?:—|–|--|-)\s+")
 _Q_ROW = re.compile(r"(?i)Why it is the owner(?:'|’)s\**\s*:\s*\**\s*rows?\s+([0-9][0-9 ,and&/-]*)")
 _ID_TOKEN = re.compile(r"[^\s,;()\[\]`*]+")
@@ -1016,7 +1027,7 @@ def answered(ident, question, n_for_unit, answers):
         m = re.match(r"^\s*[-*]\s*(.*)$", ln)
         if not m:
             continue
-        lead = re.split(r"\s+(?:—|–|--)\s+|:", m.group(1), 1)[0]
+        lead = re.split(r"\s+(?:—|–|--)\s+|:", m.group(1), maxsplit=1)[0]
         names = [t.strip("*#` ") for t in re.split(r"[,\s]+", lead) if t.strip("*#` ")]
         if ident in names and (n_for_unit == 1 or question in ln):
             return True

@@ -681,6 +681,47 @@ def test_passed_and_ready():
               (0, ["CLOSED", "no-pr"]))
 
 
+def test_human_merge_ids():
+    # A held gate PASS on a direct or label-handoff row closes as the owner's merge.
+    for mode in ("direct", "label-handoff"):
+        with tempfile.TemporaryDirectory() as tmp:
+            w = World(tmp, {"app": {}, "lib": {"merge_mode": mode, "ci_merge_label": "go"}})
+            sha = "b" * 40
+            unit = [("lib#2", "lib", "-")]
+            entry = "lib#2@acme/lib#5@" + sha
+            w.set_gh(pr_at(w, 5, sha=sha))
+            rc, out, err = w.check_files(objective(unit),
+                                         ret(CLOSED_IDS="lib#2", HUMAN_MERGE_IDS=entry))
+            check("human_merge_ids closes a %s row" % mode,
+                  (rc, status(out, "lib#2"), term(out)),
+                  (0, ["CLOSED", "human-merge:acme/lib#5@" + sha[:12]], "OK"))
+            rc, out, err = w.check_files(objective(unit),
+                                         ret(CLOSED_IDS="lib#2", PASSED_IDS=entry))
+            check("PASSED_IDS is still the wrong field on a %s row" % mode,
+                  blocked_with(out, "lib#2", "wrong-field-for-mode"), True)
+            rc, out, err = w.check_files(objective(unit), ret(REMAINING_IDS="lib#2",
+                                                               HUMAN_MERGE_IDS=entry))
+            check("a human-merge unit is not remaining on a %s row" % mode,
+                  blocked_with(out, "lib#2", "closed-but-remaining"), True)
+            w.set_gh(pr_at(w, 5, sha="c" * 40))
+            rc, out, err = w.check_files(objective(unit), ret(HUMAN_MERGE_IDS=entry))
+            check("human_merge_ids head moved on a %s row" % mode,
+                  blocked_with(out, "lib#2", "human-merge-wrong-sha"), True)
+            rc, out, err = w.check_files(objective(unit), ret(HUMAN_MERGE_IDS="lib#2"))
+            check("a bare HUMAN_MERGE_IDS id on a %s row" % mode,
+                  blocked_with(out, "lib#2", "human-merge-needs-pr-and-sha"), True)
+    for over in ({"merge_mode": "report-only"}, {"merge_mode": "direct-push"},
+                 {"merge_mode": "direct", "human_checkpoints": "before-push"}):
+        with tempfile.TemporaryDirectory() as tmp:
+            w = World(tmp, {"app": {}, "lib": over})
+            sha = "b" * 40
+            w.set_gh(pr_at(w, 5, sha=sha))
+            rc, out, err = w.check_files(objective([("lib#2", "lib", "-")]), ret(
+                CLOSED_IDS="lib#2", HUMAN_MERGE_IDS="lib#2@acme/lib#5@" + sha))
+            check("HUMAN_MERGE_IDS is the wrong field on %r" % over,
+                  blocked_with(out, "lib#2", "wrong-field-for-mode"), True)
+
+
 def test_before_push_leg2():
     with tempfile.TemporaryDirectory() as tmp:
         rows = {"app": {}, "lib": {"merge_mode": "report-only",
@@ -1249,7 +1290,7 @@ def test_owner_question_hold_shapes():
 for t in (test_supervisor_return, test_closing_by_ancestry, test_wrong_field_for_mode, test_after_pass_failed,
           test_before_push, test_approved, test_tagged, test_park_and_closes,
           test_integrated, test_legacy_and_flat, test_units_changed_child_inherits_after, test_exit_3,
-          test_passed_and_ready, test_before_push_leg2, test_before_push_wrong_fields,
+          test_passed_and_ready, test_human_merge_ids, test_before_push_leg2, test_before_push_wrong_fields,
           test_waiting_and_after,
           test_close_paths, test_park_anywhere, test_closed_but_remaining, test_closed_and_moved,
           test_owner_question_hold, test_owner_question_hold_shapes):

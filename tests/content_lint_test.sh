@@ -101,8 +101,8 @@ need() {  # file, tokens...
   for t in "$@"; do grep -qF -e "$t" "$f" || miss="$miss$f: missing $t"$'\n'; done
   printf '%s' "$miss"
 }
-missing=$(need skills/run/SKILL.md PASSED_IDS TAGGED_IDS AFTER_PASS_FAILED WAITING_IDS APPROVAL_IDS
-  need agents/orchestrator.md PASSED_IDS TAGGED_IDS AFTER_PASS_FAILED WAITING_IDS APPROVAL_IDS
+missing=$(need skills/run/SKILL.md PASSED_IDS HUMAN_MERGE_IDS TAGGED_IDS AFTER_PASS_FAILED WAITING_IDS APPROVAL_IDS
+  need agents/orchestrator.md PASSED_IDS HUMAN_MERGE_IDS TAGGED_IDS AFTER_PASS_FAILED WAITING_IDS APPROVAL_IDS
   need agents/merge-gate.md HUMAN_MERGE HUMAN_PUSH 'TAG:' 'AFTER_PASS:')
 check_set "relay keys and gate outcomes are present" "$missing"
 

@@ -446,6 +446,9 @@ identification only; the gate verifies both and without them returns `not in sco
 
 - **report-only** — the gate neither merges nor labels; on PASS it returns `HUMAN_MERGE:` for the
   owner to act on.
+- **a hold, on a direct or label-handoff PR** — when an extra gate row's `hold:` matches, the gate
+  takes the report-only path instead of its mode's action: `HUMAN_MERGE:` with `REASON: held:
+  ...`. Relay it as `HUMAN_MERGE_IDS` ("Relaying a gate return"); it is not a protocol error.
 - **direct-push** — a branch dispatch (no PR): on PASS the gate pushes the reviewed SHA to the
   base itself and returns `LANDED: <sha>`.
 - **before-push** — a branch dispatch (no PR) for a row whose `HUMAN_CHECKPOINTS` contains
@@ -501,7 +504,10 @@ You copy and transform; you never judge. Every SHA is the full 40-hex form. The 
   dispatch that returns `LANDED:` again plus a `TAG:` relays both `MERGED_IDS` and `TAGGED_IDS`.
 - `READY_IDS`: from `READY: #<n> at <sha>` -> `<id>@<slug>#<n>@<sha>`, where `<slug>` is the
   row's `REPO_SLUG` (the gate's `READY:` line carries none).
-- `PASSED_IDS`: from `HUMAN_MERGE: <slug>#<pr> at <sha>` -> `<id>@<slug>#<pr>@<sha>`.
+- `PASSED_IDS`: from `HUMAN_MERGE: <slug>#<pr> at <sha>` -> `<id>@<slug>#<pr>@<sha>`, on a
+  report-only row.
+- `HUMAN_MERGE_IDS`: the same `HUMAN_MERGE:` line, same shape, on a direct or label-handoff row:
+  an extra gate row held the PR for the owner to merge (`REASON: held: ...`). It closes the unit.
 - `TAGGED_IDS`: from `TAG: <name> -> <sha>` -> `<id>=<name>@<sha>`.
 - `AFTER_PASS_FAILED`: from `AFTER_PASS: <step>: failed <reason>` -> `<id> <step>` (the reason is
   dropped). Take only a line whose status token after `<step>: ` is exactly `failed`;
@@ -519,7 +525,7 @@ return.
 closing field for that unit's row (the closing table in the run skill's `SKILL.md`, "`CLOSED_IDS`,
 defined"), the ID goes in `CLOSED_IDS` and NOT in `REMAINING_IDS`, `PARKED_IDS` or
 `INTEGRATING_IDS`. A report-only
-`PASSED_IDS` entry left in `REMAINING_IDS` costs the run a whole cycle to close it, and
+`PASSED_IDS` entry (or a held `HUMAN_MERGE_IDS` one) left in `REMAINING_IDS` costs the run a whole cycle to close it, and
 `stu-run-check` blocks it as `closed-but-remaining`. The one exception is an `AFTER_PASS_FAILED`
 entry for the same ID: it keeps the unit outstanding, so the ID stays in `REMAINING_IDS` beside its
 gate field and is not in `CLOSED_IDS`. `READY_IDS` on a label-handoff row under
@@ -650,8 +656,8 @@ run (read as `BLOCKED`). Hold these exactly:
   off with work outstanding is `CONTINUE`. Every remaining unit parked is `BLOCKED` (condition
   5), with the questions path in `QUESTIONS`.
 - `HANDOFF` is always an absolute path to a handoff you wrote this cycle — on `DONE` too.
-- `MERGED_IDS`, `READY_IDS`, `PASSED_IDS`, `TAGGED_IDS`, `AFTER_PASS_FAILED` and `APPROVAL_IDS`
-  come only from a `stu:merge-gate` return, relayed by the rules in "Relaying a gate return"
+- `MERGED_IDS`, `READY_IDS`, `PASSED_IDS`, `HUMAN_MERGE_IDS`, `TAGGED_IDS`, `AFTER_PASS_FAILED` and
+  `APPROVAL_IDS` come only from a `stu:merge-gate` return, relayed by the rules in "Relaying a gate return"
   above, never from your own forge or `git` check. A gate return saved in an earlier cycle
   counts only when the unit's head is verified unchanged at its sha this cycle ("Relaying a
   saved gate file", above). An ID whose closing field you relay goes in `CLOSED_IDS`, never in
