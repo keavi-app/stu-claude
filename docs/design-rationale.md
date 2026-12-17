@@ -923,3 +923,26 @@ than losing the observation, and `count` fails closed instead of reporting zero.
 reviews an entry survives, which turns "promote or drop an entry carried twice" into a number on
 the list instead of a reviewer's memory.
 
+
+## Gate rows get placeholders and a hold outcome (2026-12-17)
+
+An owner wired an external PR-review tool into an extra gate row. The tool reports, as a 0-10
+score, how much a PR needs a human. Two gaps showed. The row's command got no PR number or SHA,
+so it had to rediscover them itself. And a row could only pass or fail: a high score failed the
+gate, so a PR that was fine but wanted a human read in the run as a failure to fix, not as a PR
+awaiting its owner's merge.
+
+- **Placeholders are filled by a script, not the agent.** `stu-env fill` substitutes `{pr}`,
+  `{sha}`, `{slug}` and `{base}` and refuses anything it cannot fill cleanly: an unknown `{word}`
+  (a typo would otherwise reach the command as literal text), a missing value (`{pr}` on a branch
+  dispatch), or a value outside a plain number, SHA, slug or branch-name shape, since the result
+  runs in a shell and a branch name may legally hold `;` or `$`. `${VAR}` is skipped so existing
+  rows keep working. Fail closed: a refused fill fails the row and the command never runs.
+- **A hold is a hand-off, not a pass.** A held PR takes exactly the report-only path: nothing is
+  labelled, armed or merged, so a hold can never let a change land that a human was meant to see.
+  It is a second, explicit condition, so a command that crashes or prints something unexpected
+  still fails the gate rather than reading as "needs a human".
+- **A new return field, not a wider `PASSED_IDS`.** Letting `PASSED_IDS` close a direct or
+  label-handoff unit would remove the `wrong-field-for-mode` guard that catches an orchestrator
+  closing such a unit without a merge. `HUMAN_MERGE_IDS` is accepted only on those rows and
+  takes the same forge evidence as `PASSED_IDS`.

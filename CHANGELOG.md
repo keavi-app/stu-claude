@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.2.34
+
+- Extra gate rows and after-pass steps can use placeholders. A row's `run:` and a step's `run:`
+  and `check:` may name `{pr}`, `{sha}`, `{slug}` and `{base}`; the merge gate fills them with
+  the new `stu-env fill`, so a row that asks an outside service about the PR no longer has to
+  find the PR and SHA itself. An unknown `{word}`, `{pr}` on a branch dispatch, or a value that is
+  not a plain number, SHA, slug or branch name fails the row (or the step) rather than running
+  the command. `${VAR}` is left to the shell.
+- An extra gate row can hold a PR for a human instead of failing it. The new optional key
+  `hold: exit <n> | contains <text>` names a second outcome: when `pass` does not hold but `hold`
+  does, and every other row passes, the gate hands the PR to the owner exactly as report-only
+  does (`HUMAN_MERGE:`, the row and its output in `REASON`), whatever the row's merge mode. The
+  orchestrator relays it as the new `HUMAN_MERGE_IDS` field, which `stu-run-check` accepts on a
+  direct or label-handoff row and closes like `PASSED_IDS`. A row that matches neither still
+  fails the gate.
+- `stu-run-check` no longer warns on Python 3.13 and later (a positional `maxsplit`), which broke
+  four checks there.
+
 ## 0.2.33
 
 - Experimental: the observation ledger can live in kata. A new family-only config key,

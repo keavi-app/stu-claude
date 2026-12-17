@@ -254,6 +254,7 @@ PARKED_IDS:    <ids blocked on a parked question, or NONE>
 MERGED_IDS:    <id>@<landed sha>, ... — ids whose merge-gate dispatch returned LANDED: <sha> on the row's base branch, or NONE
 READY_IDS:     <id>@<slug>#<pr>@<sha>, ... — ids whose merge-gate dispatch returned READY, or NONE
 PASSED_IDS:    <id>@<slug>#<pr>@<sha>, ... — report-only gate PASS, from the gate's HUMAN_MERGE: field (omit entirely if none)
+HUMAN_MERGE_IDS: <id>@<slug>#<pr>@<sha>, ... — a held gate PASS on a direct or label-handoff row, from the same HUMAN_MERGE: field (omit entirely if none)
 TAGGED_IDS:    <id>=<tag>@<sha>, ... — from the gate's TAG: field (omit entirely if none)
 AFTER_PASS_FAILED: <id> <step>, ... — from the gate's AFTER_PASS: <step>: failed (omit entirely if none)
 WAITING_IDS:   <id> needs: <action> <ref>; ... — the orchestrator's own claim (omit entirely if none)
@@ -266,8 +267,8 @@ NOTE:          <= 15 words
 ```
 
 `INTEGRATED_IDS` and `INTEGRATING_IDS` exist only under `completion: integrated` ("Completion
-mode", below). `MERGED_IDS`, `READY_IDS`, `PASSED_IDS`, `TAGGED_IDS`, `AFTER_PASS_FAILED` and
-`APPROVAL_IDS` are the gate's output alone: an integration merge into the epic branch is not a
+mode", below). `MERGED_IDS`, `READY_IDS`, `PASSED_IDS`, `HUMAN_MERGE_IDS`, `TAGGED_IDS`,
+`AFTER_PASS_FAILED` and `APPROVAL_IDS` are the gate's output alone: an integration merge into the epic branch is not a
 gate dispatch and lands in none of them. They are relayed only from the gate's `LANDED:`,
 `READY:`, `HUMAN_MERGE:`, `TAG:`, `AFTER_PASS: <step>: failed` (never `failed-optional`) and
 `HUMAN_PUSH:` fields of a `stu:merge-gate` return; a return saved in an earlier cycle
@@ -297,6 +298,8 @@ READY_IDS:         <id>@<slug>#<pr>@<sha>, ...  same shape as PASSED_IDS; <slug>
                    REPO_SLUG. A bare id, or an entry missing slug, pr or sha, is
                    `BLOCKED ready-needs-pr-and-sha`.
 PASSED_IDS:        <id>@<slug>#<pr>@<sha>, ...
+HUMAN_MERGE_IDS:   <id>@<slug>#<pr>@<sha>, ...  a gate PASS that an extra gate row's `hold`
+                   turned into a human merge on a direct or label-handoff row
 TAGGED_IDS:        <id>=<tag>@<sha>, ...
 AFTER_PASS_FAILED: <id> <step>, ...
 WAITING_IDS:       <id> needs: <action> <ref>; ...        (entries split on `;`)
@@ -328,6 +331,7 @@ merge_mode direct / direct-push   MERGED_IDS
 label-handoff                     READY_IDS or MERGED_IDS under completion ready or
                                   integrated (the final unit), MERGED_IDS under merged
 report-only (mode: pr-only)       PASSED_IDS
+direct or label-handoff, held     HUMAN_MERGE_IDS (not before-push; see the gate's `hold`)
 human_checkpoints before-push     APPROVAL_IDS (leg 1) or PASSED_IDS (leg 2, report-only
                                   rows only); MERGED_IDS and READY_IDS never close it
 completion: integrated, any row   INTEGRATED_IDS
@@ -366,7 +370,7 @@ owner-question-unreadable`, and a known unit no longer issued is exempt. An entr
 `OWNER_HOLD` says: `owner-only` (default) skips an entry only when its `Why it is the owner's:` line
 names rows and none is 2-6 (a missing or unreadable row holds), `any-question` holds every entry,
 `none` holds nothing. A `UNITS_CHANGED` that splits a held unit is blocked too. A held
-unit in `CLOSED_IDS`, `MERGED_IDS`, `READY_IDS`, `PASSED_IDS`, `TAGGED_IDS`, `APPROVAL_IDS`, `INTEGRATED_IDS` or
+unit in `CLOSED_IDS`, `MERGED_IDS`, `READY_IDS`, `PASSED_IDS`, `HUMAN_MERGE_IDS`, `TAGGED_IDS`, `APPROVAL_IDS`, `INTEGRATED_IDS` or
 `AFTER_PASS_FAILED`, or missing from `PARKED_IDS`, is `BLOCKED owner-question-not-held` (a unit the
 scoreboard's `Closed:` already lists is exempt). The check detects; it cannot undo an arming.
 
@@ -541,6 +545,9 @@ closing table above:
   `MERGED_IDS`: `READY:` alone is not terminal there, the unit stays in `REMAINING_IDS`, tracked in
   `READY_IDS`, until it lands.
 - **report-only row** (`mode: pr-only`) — `PASSED_IDS`.
+- **a held PR on a `direct` or `label-handoff` row** (not before-push) — `HUMAN_MERGE_IDS`: an
+  extra gate row's `hold` turned the gate's PASS into the owner's merge. It closes the unit as
+  report-only does; the PR awaits a human merge, it did not fail.
 - **a row with `before-push`** — `APPROVAL_IDS` (leg 1) or, on a report-only row, `PASSED_IDS`
   (leg 2). `MERGED_IDS` and `READY_IDS` never close it.
 - **no PR** (a pure verification or documentation unit) — the issue closed directly, a bare
@@ -855,9 +862,10 @@ wrong) is repaired as above, then `BLOCKED` if the repair also comes back off-sc
 only before the cycle's return is accepted; once a schema closed the cycle, a later notification
 from that task-id is the discarded redelivery.
 
-**Never accept `MERGED_IDS`, `READY_IDS`, `PASSED_IDS`, `TAGGED_IDS`, `AFTER_PASS_FAILED` or
-`APPROVAL_IDS` as the author's claim.** All are `stu:merge-gate`'s output, relayed: `MERGED_IDS`
-from its `LANDED:` field, `READY_IDS` from its `READY:` field, `PASSED_IDS` from `HUMAN_MERGE:`,
+**Never accept `MERGED_IDS`, `READY_IDS`, `PASSED_IDS`, `HUMAN_MERGE_IDS`, `TAGGED_IDS`,
+`AFTER_PASS_FAILED` or `APPROVAL_IDS` as the author's claim.** All are `stu:merge-gate`'s output,
+relayed: `MERGED_IDS` from its `LANDED:` field, `READY_IDS` from its `READY:` field, `PASSED_IDS`
+and `HUMAN_MERGE_IDS` from `HUMAN_MERGE:`,
 `TAGGED_IDS` from `TAG:`, `AFTER_PASS_FAILED` from an `AFTER_PASS: <step>: failed` line (never
 `failed-optional`), `APPROVAL_IDS` from `HUMAN_PUSH:`; never from a PR's own `mergedAt` or an
 author's report. `WAITING_IDS` alone is the orchestrator's own claim, and `stu-run-check` judges it. Under `completion: integrated` this holds for the
@@ -879,7 +887,8 @@ back to the objective file**, verify the premise, dispatch the next cycle.
 
 **What the scoreboard write-back does with an accepted return** (line names and grammar are the
 format block's). `Merged:`, `Readied:`, `Passed:` and `Tagged:` accumulate: append this return's
-accepted entries (`MERGED_IDS`, `READY_IDS`, `PASSED_IDS`, `TAGGED_IDS`), never an ID in
+accepted entries (`MERGED_IDS`, `READY_IDS`, `PASSED_IDS` and `HUMAN_MERGE_IDS` both into
+`Passed:`, `TAGGED_IDS`), never an ID in
 `AFTER_PASS_FAILED`. `Awaiting approval:` is the previous line's entries, minus any reopened by an
 approval on resume, plus this return's accepted `APPROVAL_IDS`; it is never simply rewritten from
 the latest return, which would drop a pending approval and let `approval-repeat` or a resume

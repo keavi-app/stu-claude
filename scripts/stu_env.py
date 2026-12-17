@@ -10,6 +10,10 @@
                             one JSON object per "### name" record in the section
   stu-env commands ID [--repo NAME]
                             the lines inside fenced blocks of the section, comments dropped
+  stu-env fill [--pr N] [--sha SHA] [--slug OWNER/REPO] [--base BRANCH]
+                            the command on stdin with {pr} {sha} {slug} {base} filled in; needs
+                            no config. Refuses (exit 3) an unknown {word}, a placeholder with no
+                            value, or a value outside its safe shape; ${VAR} is left alone
 
 Exit codes: 0 ok; 1 not in a git repo; 2 no config; 3 config invalid, ambiguous, no row
 matches, a mandatory key is missing, or no base branch resolves; 4 usage error.
@@ -273,6 +277,48 @@ def records(text):
         if cur is not None and m:
             cur[m.group(1)] = m.group(2)
     return out
+
+
+FILL_TOKEN = re.compile(r"(?<!\$)\{([A-Za-z_]+)\}")  # ${VAR} stays the shell's
+FILL_SHAPES = {
+    "pr": re.compile(r"[0-9]+"),
+    "sha": re.compile(r"[0-9a-f]{40}"),
+    "slug": re.compile(r"[A-Za-z0-9._-]+/[A-Za-z0-9._-]+"),
+    "base": re.compile(r"[A-Za-z0-9._][A-Za-z0-9._/-]*"),
+}
+
+
+def fill(cmd, values):
+    """-> cmd with each {name} replaced by values[name]. Raises ConfigError on an unknown
+    {word}, a used placeholder with no value, or a value outside its shape (the values reach
+    a shell, so only these shapes are let through)."""
+    def sub(m):
+        name = m.group(1)
+        if name not in FILL_SHAPES:
+            raise ConfigError("fill: unknown placeholder {%s}" % name)
+        v = values.get(name) or ""
+        if not v:
+            raise ConfigError("fill: {%s} has no value on this dispatch" % name)
+        if not FILL_SHAPES[name].fullmatch(v):
+            raise ConfigError("fill: {%s} value %r is not a safe %s" % (name, v, name))
+        return v
+    return FILL_TOKEN.sub(sub, cmd)
+
+
+def _fill_main(args):
+    values, i = {}, 0
+    while i < len(args):
+        a = args[i]
+        name = a[2:] if a.startswith("--") else ""
+        if name not in FILL_SHAPES or i + 1 >= len(args):
+            raise UsageError("fill takes --pr, --sha, --slug and --base, each with a value")
+        values[name] = args[i + 1]
+        i += 2
+    cmd = sys.stdin.read().rstrip("\n")
+    if not cmd.strip() or "\n" in cmd:
+        raise UsageError("fill reads exactly one command line on stdin")
+    sys.stdout.write(fill(cmd, values) + "\n")
+    return 0
 
 
 def commands(text):
@@ -871,7 +917,7 @@ def _parse_args(args):
 
 
 USAGE = ("usage: stu-env [--json] [--defaults] [--repo NAME] | section|records|commands ID "
-         "[--repo NAME] | rows")
+         "[--repo NAME] | rows | fill [--pr N] [--sha SHA] [--slug S] [--base B] < command")
 
 
 def main(argv):
@@ -894,6 +940,8 @@ def main(argv):
 
 
 def _main(args):
+    if args and args[0] == "fill":
+        return _fill_main(args[1:])
     cmd, pos, flags = _parse_args(args)
     repo = flags.get("--repo")
     if cmd in ("section", "records", "commands"):

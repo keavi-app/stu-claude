@@ -90,7 +90,8 @@ differs is what you do on PASS. The mode, with the dispatch, picks one path:
   SHA, and return `READY: #<n> at <sha>`; **you never merge directly.** A later dispatch on
   the same PR, once it has merged, confirms the landing and returns `LANDED: <sha>`.
 - **report-only** — you neither merge nor label; on PASS you return `HUMAN_MERGE:` for the owner
-  to act on (see "On PASS").
+  to act on (see "On PASS"). A PR dispatch in any mode takes this path when an extra gate row
+  holds (see "Configuration and extra gate rows").
 - **direct-push** — a branch dispatch with `MERGE_MODE` `direct-push`: no PR; on PASS you push
   the reviewed SHA to the base yourself (see "Direct-push mode").
 - **before-push, no-push variant** — a branch dispatch for a row whose `HUMAN_CHECKPOINTS`
@@ -476,17 +477,41 @@ fault is `GATE: FAIL` with the reason, touching nothing:
   `check`; an extra-row record needs a non-empty `run` and `pass`; a record missing one is a
   config `FAIL` naming the record and the key. `when` must be `pass` or `landed`; `required`,
   when present, must be `true` or `false` (absent means `true`); `pass` must be `exit0` or
-  `contains <text>` with non-empty text; any other value is a config `FAIL`. A user step named
+  `contains <text>` with non-empty text; `hold`, when non-empty, must be `exit <n>` with `<n>` an
+  integer from 1 to 255, or `contains <text>` with non-empty text; any other value is a config
+  `FAIL`. A user step named
   `tag` is a config `FAIL` (that name belongs to the built-in tag step), and a step name must not
   contain a comma. The optional `also:` key (a list of other seats) is not yours;
   ignore it.
 
 **Extra gate rows** are evaluated like the built-in rows, at the same SHA, in both PR and branch
 dispatches. They run on the gating dispatch only, not on the confirm-a-landed-merge path (the
-rows were already evaluated at the gated SHA). For each record run its `run` command from the worktree, capturing the output. `pass:
+rows were already evaluated at the gated SHA). For each record, fill its `run` command first:
+
+```
+stu-env fill --sha <sha> --slug <REPO_SLUG> --base <BASE> --pr <pr> <<'EOF'
+<the run command, exactly as the record has it>
+EOF
+```
+
+Leave out `--pr` on a branch dispatch (there is no PR). It prints the command with `{sha}` (the
+SHA you are evaluating, full length), `{slug}`, `{base}` (the scope-verified base) and `{pr}`
+filled in; `${VAR}` is left to the shell. Any other exit (an unknown `{word}`, `{pr}` on a branch
+dispatch, a value it will not pass to a shell) is a row `FAIL` quoting its stderr line: never run
+the unfilled command. Run what it printed from the worktree, capturing the output. `pass:
 exit0` holds when the command exits 0; `pass: contains <text>` holds when its combined output
-contains the text (the exit status is not consulted). A row that does not hold, or a command you
-could not run, is `GATE: FAIL` naming the record and quoting what it printed. A passing row never changes the `CI:` count.
+contains the text (the exit status is not consulted). A passing row never changes the `CI:` count.
+
+A row that does not pass is checked against its `hold`, when it has one: `hold: exit <n>` holds
+when the command exited exactly `<n>`; `hold: contains <text>` when its combined output contains the
+text. A held row is not a failure: it says this PR needs a human to merge it. Evaluate every
+other row as usual; a FAIL anywhere is still `GATE: FAIL`. If the gate would otherwise PASS, it
+PASSes held: on a PR dispatch, whatever the mode, do exactly what report-only does ("Report-only
+mode") in place of the mode's own action. Nothing is commented, labelled, armed, merged or
+locked, and `REASON` is `held: <row>: <the command's output, on one line>` (every held row, when
+several hold). On a branch dispatch a held row is `GATE: FAIL`, `REASON: held: <row>: ... (no PR to
+hand to the owner)`. A row that neither passes nor holds, or a command you could not run, is
+`GATE: FAIL` naming the record and quoting what it printed.
 
 ## On PASS
 
@@ -720,10 +745,12 @@ Take the steps from `stu-env records after-pass-steps --repo <name>`, in file or
 tag step first among the `landed` ones. For each step:
 
 - **Re-dispatch** (a direct-push retry whose `landed` already printed `LANDED`, or a confirm
-  dispatch from "Confirming a landed merge"): run its `check:` first; a `check:` that exits 0
+  dispatch from "Confirming a landed merge"): run its filled `check:` first; a `check:` that exits 0
   skips the step, printing `AFTER_PASS: <step>: ok`. That is how only failed steps re-run. A first
   dispatch runs every applicable step.
-- Otherwise run `run:` from the worktree, then `check:`. Both must exit 0 for `ok`. A `run:` that
+- Otherwise run `run:` from the worktree, then `check:`. Fill each through `stu-env fill` first,
+  exactly as for an extra gate row; a fill that refuses is `failed <its stderr line>`, and the
+  unfilled command never runs. Both must exit 0 for `ok`. A `run:` that
   fails or a `check:` that then fails is `failed <reason>` naming which and its exit status.
   With `required: false` the line is `failed-optional <reason>` instead, and it never blocks
   closing. Print one line per step: `AFTER_PASS: <step>: ok | failed <reason> | failed-optional
@@ -821,7 +848,7 @@ LABEL:     NOT_APPLIED | REMOVED   (REMOVED whenever this dispatch revoked a lab
 READY:     #<n> at <sha> | NOT_APPLIED   (label-handoff mode: the label applied THIS
                                            dispatch; NOT_APPLIED on FAIL, in any other mode,
                                            or when confirming a merge labelled earlier)
-HUMAN_MERGE: <slug>#<pr> at <sha> | NOT_APPLIED   (report-only: the passed PR awaiting the owner; NOT_APPLIED in every other mode and on FAIL)
+HUMAN_MERGE: <slug>#<pr> at <sha> | NOT_APPLIED   (report-only, or a PASS an extra gate row held: the passed PR awaiting the owner; NOT_APPLIED otherwise and on FAIL)
 HUMAN_PUSH:  <branch>@<sha> | NOT_APPLIED   (before-push no-push variant: the passed branch head awaiting the owner; NOT_APPLIED otherwise)
 LANDED:    <commit sha on <remote>/<BASE>> | NO   (NO while still OPEN, in report-only and before-push,
                                            and on a moved head; the sha only once this gate

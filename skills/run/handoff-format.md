@@ -141,7 +141,7 @@ Ever issued:             <every ID this run has ever issued, including retired p
                          Never shrinks. New children are checked against THIS set.>
 Closed:                 <the running union across every cycle so far, or NONE — a unit is
                          closed by the gate field its own row's merge mode names (MERGED_IDS,
-                         READY_IDS, PASSED_IDS or APPROVAL_IDS; the closing table in
+                         READY_IDS, PASSED_IDS, HUMAN_MERGE_IDS or APPROVAL_IDS; the closing table in
                          SKILL.md, "The return fields, as `stu-run-check` reads them"), or (completion: integrated) its
                          reviewed head SHA is verified an ancestor of the epic branch
                          (INTEGRATED_IDS; the Final unit closes as its row does), or its issue
@@ -156,7 +156,7 @@ Merged:                 <MERGED_IDS accumulated as <id>@<landed sha>, ... — ev
 Readied:                <READY_IDS accumulated as <id>@<sha>, ... — evidence for why a unit is
                          labelled (or, in completion: merged, why a unit is still outstanding
                          despite being labelled)>
-Passed:                 <PASSED_IDS accumulated as <id>@<slug>#<pr>@<sha>, ...>
+Passed:                 <PASSED_IDS and HUMAN_MERGE_IDS accumulated as <id>@<slug>#<pr>@<sha>, ...>
 Tagged:                 <TAGGED_IDS accumulated as <id>=<tag>@<sha>, ...>
 Approved:               <accumulated <id>@<sha>, ... — a push approval the owner gave, recorded
                          by a resume (SKILL.md, "Resume") when `stu-run-check --approved`

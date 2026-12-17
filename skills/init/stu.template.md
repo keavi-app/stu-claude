@@ -163,7 +163,8 @@ One record per step, written `### <step name>`, then these keys, one per line:
   required: true | false    -- default true; a failed `false` step is reported and never keeps
                                the unit open
 Every key but `required` is mandatory. A step must not be named `tag` (the plugin's own tag
-step) and its name must not contain a comma.
+step) and its name must not contain a comma. `run` and `check` may use the placeholders listed
+under `extra-gate-rows`.
 
 For shape (indented so it is not a heading):
   ### notify-board
@@ -181,13 +182,26 @@ One record per row, written `### <row name>`, then:
   run: <command>                  -- run from the repo's worktree at the evaluated commit
   pass: exit0 | contains <text>   -- `exit0`: the command exits 0; `contains <text>`: its
                                      output contains the text
+  hold: exit <n> | contains <text>   -- optional; when `pass` does not hold but this does,
+                                     the PR is handed to a human to merge (as report-only
+                                     does) instead of failing, whatever the merge mode
   also: brief, implementer, reviewer   -- optional; the other seats a rule also applies to
-Both `run` and `pass` are mandatory; a row missing one fails the gate as a config error.
+Both `run` and `pass` are mandatory; a row missing one fails the gate as a config error. A row
+that matches neither `pass` nor `hold`, or cannot run, fails the gate. A held row on a branch
+dispatch (no PR) fails it too.
+`run` may use {pr} (the PR number), {sha} (the evaluated commit, full), {slug} (owner/repo)
+and {base} (the base branch); the gate fills them with `stu-env fill`. A row that uses {pr}
+fails on a branch dispatch. Any other {word} fails the row; ${VAR} is left to the shell.
 
 For shape (indented so it is not a heading):
   ### docs-built
   run: scripts/build-docs --check
   pass: exit0
+
+  ### needs-a-human     (an external reviewer scores the PR 0-10; exits 0 up to 3, 10 above)
+  run: scripts/review-score {slug} {pr} {sha}
+  pass: exit0
+  hold: exit 10
 -->
 
 ## auto-merge-setup

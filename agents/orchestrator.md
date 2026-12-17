@@ -501,7 +501,10 @@ You copy and transform; you never judge. Every SHA is the full 40-hex form. The 
   dispatch that returns `LANDED:` again plus a `TAG:` relays both `MERGED_IDS` and `TAGGED_IDS`.
 - `READY_IDS`: from `READY: #<n> at <sha>` -> `<id>@<slug>#<n>@<sha>`, where `<slug>` is the
   row's `REPO_SLUG` (the gate's `READY:` line carries none).
-- `PASSED_IDS`: from `HUMAN_MERGE: <slug>#<pr> at <sha>` -> `<id>@<slug>#<pr>@<sha>`.
+- `PASSED_IDS`: from `HUMAN_MERGE: <slug>#<pr> at <sha>` -> `<id>@<slug>#<pr>@<sha>`, on a
+  report-only row.
+- `HUMAN_MERGE_IDS`: the same `HUMAN_MERGE:` line, same shape, on a direct or label-handoff row:
+  an extra gate row held the PR for the owner to merge (`REASON: held: ...`). It closes the unit.
 - `TAGGED_IDS`: from `TAG: <name> -> <sha>` -> `<id>=<name>@<sha>`.
 - `AFTER_PASS_FAILED`: from `AFTER_PASS: <step>: failed <reason>` -> `<id> <step>` (the reason is
   dropped). Take only a line whose status token after `<step>: ` is exactly `failed`;
@@ -650,8 +653,8 @@ run (read as `BLOCKED`). Hold these exactly:
   off with work outstanding is `CONTINUE`. Every remaining unit parked is `BLOCKED` (condition
   5), with the questions path in `QUESTIONS`.
 - `HANDOFF` is always an absolute path to a handoff you wrote this cycle — on `DONE` too.
-- `MERGED_IDS`, `READY_IDS`, `PASSED_IDS`, `TAGGED_IDS`, `AFTER_PASS_FAILED` and `APPROVAL_IDS`
-  come only from a `stu:merge-gate` return, relayed by the rules in "Relaying a gate return"
+- `MERGED_IDS`, `READY_IDS`, `PASSED_IDS`, `HUMAN_MERGE_IDS`, `TAGGED_IDS`, `AFTER_PASS_FAILED` and
+  `APPROVAL_IDS` come only from a `stu:merge-gate` return, relayed by the rules in "Relaying a gate return"
   above, never from your own forge or `git` check. A gate return saved in an earlier cycle
   counts only when the unit's head is verified unchanged at its sha this cycle ("Relaying a
   saved gate file", above). An ID whose closing field you relay goes in `CLOSED_IDS`, never in
