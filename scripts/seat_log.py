@@ -194,9 +194,6 @@ def classify(seat, requested, prompt, judgment="", deep_pass=""):
     return {"table": want, "on_table": on, "line_kind": kind, "line": line}
 
 
-ORCH_LINE_KINDS = ("escalation", "owner")
-
-
 HEADER_LINES = 30
 
 
@@ -222,7 +219,7 @@ def refusal_reason(seat, requested, rec, prompt=""):
     fam = family(effective)
     if fam not in FAMILIES or fam == ORCHESTRATOR_CYCLE2:
         return ""
-    if rec.get("line_kind") in ORCH_LINE_KINDS or has_reason_line(prompt):
+    if has_reason_line(prompt):
         return ""
     return ("stu: refused. This is an orchestrator resume with groomed briefs on disk, which the "
             "routing table sends on sonnet, and it was dispatched on %s with no ESCALATION: or "

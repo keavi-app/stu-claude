@@ -277,6 +277,8 @@ def test_refusal():
             check("reason line after another header is allowed", (p.stdout, r.get("refused")), ("", None))
         p, r = go("opus", resume + "filler\n" * 40 + "OWNER: \"too late\"\n")
         check("a reason line past line 30 does not count", r.get("refused"), True)
+        p, r = go("opus", resume + "\n" * 40 + "OWNER: \"too late\"\n")
+        check("a reason line past 30 blank lines does not count", r.get("refused"), True)
         p, r = go("opus", "DEEP-PASS: big\n" + resume + "x")
         check("DEEP-PASS does not excuse an orchestrator", r.get("refused"), True)
         p, r = go("sonnet", resume + "x")
