@@ -152,8 +152,9 @@ Each repo row has a `merge_mode`, and the merge gate acts on it:
 A row with `mode: pr-only` means `report-only`. `merge_method` (default `squash`) says how a
 direct merge is made. `merge_admin: true` (direct rows only, default `false`) makes that merge
 pass `--admin`, bypassing the base branch's rules, for an owner whose base requires an approval
-they cannot give their own PR. It is the owner's standing authority; every gate row still has to
-pass first. A flat config may give the mode as a `Mode: <word>` line in its
+they cannot give their own PR. It skips the base's required status checks too, so the gate's own
+CI row is then the only CI guard. It is the owner's standing authority; every gate row still has
+to pass first. A flat config may give the mode as a `Mode: <word>` line in its
 `merge-mode` section.
 
 ## Publishing safely

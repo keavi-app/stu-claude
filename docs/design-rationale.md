@@ -970,6 +970,10 @@ to do.
 - **A row key, not a gate judgment.** `merge_admin: true` is the owner's written, standing
   authority, set once in the config. The gate never decides on its own to bypass a rule, and the
   key changes only the merge call: every gate row still has to pass first.
+- **It skips required checks too.** `--admin` bypasses every rule on the base branch, not only the
+  approval: the forge no longer refuses a merge with red or missing required checks. The gate's CI
+  row is then the only CI guard, so a `ci: none` row or a skipped check that counts as success can
+  merge where the forge would have refused. The key belongs on a row whose CI row the owner trusts.
 - **Direct rows only.** `--admin` is meaningful only for the gate's own merge. `gh pr merge --auto
   --admin` contradicts itself (auto-merge waits for the rules that `--admin` skips), so `arm`
   takes no `--admin`, and `stu-env` refuses the key on any other merge mode rather than ignoring
