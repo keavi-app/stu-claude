@@ -999,3 +999,19 @@ to do.
   --admin` contradicts itself (auto-merge waits for the rules that `--admin` skips), so `arm`
   takes no `--admin`, and `stu-env` refuses the key on any other merge mode rather than ignoring
   it, so an owner who set it on a label-handoff row is told it does nothing there.
+
+## The dispatch prompt is the first user message, not the first line (0.2.37)
+
+An owner's trial on Claude Code 2.1.352 had a background supervisor run `stu-ctx --nonce <n>`
+several times; every call failed, the supervisor estimated its own context, and the run board
+recorded "actuals: unavailable". The first suspicion was the file layout (subagent transcripts
+living under `<session>/subagents/` rather than in the session's top-level file); it was ruled
+out, because the lookup already searched that folder. Reproduced with a throwaway subagent whose
+prompt held a nonce line: the agent file sat in the expected folder, but its first records were
+attachment records (queued commands and reminders) and the dispatch prompt was the sixth record.
+The lookup read only line one, which is the assumption the 0.2.9 spike recorded ("the first
+record carries the dispatch prompt verbatim") and which stopped being true. The shared lookup
+now takes the first user message within the first 40 records; attachment records never count,
+and a later user message never counts, so a nonce quoted mid-conversation cannot name an agent.
+The failure message names the folder searched and the number of agent files, so the next layout
+change explains itself instead of reading as a missing nonce.

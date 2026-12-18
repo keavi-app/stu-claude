@@ -24,7 +24,7 @@ the projects root to ~/.claude/projects, overridable with
 STU_PROJECTS_ROOT (tests).
 
 `find_by_nonce` is shared with ctx.py: the launcher puts a `STU-SUPERVISED: <nonce>` or
-`STU-NONCE: <nonce>` line in an agent's prompt, and the one agent file whose first record holds
+`STU-NONCE: <nonce>` line in an agent's prompt, and the one agent file whose dispatch prompt (first user message) holds
 that line is that agent's. Zero or several matches is an error, never a guess.
 """
 import argparse
@@ -79,14 +79,7 @@ def load_agents(sdir):
     return agents
 
 
-def first_record_text(path):
-    """The text of an agent file's first record (its dispatch prompt), or ''."""
-    try:
-        with open(path, "r", errors="replace") as fh:
-            line = fh.readline()
-        content = (json.loads(line).get("message") or {}).get("content")
-    except (OSError, ValueError, AttributeError):
-        return ""
+def _content_text(content):
     if isinstance(content, str):
         return content
     if isinstance(content, list):
@@ -95,8 +88,37 @@ def first_record_text(path):
     return ""
 
 
+PROMPT_SCAN_RECORDS = 40
+
+
+def first_record_text(path):
+    """The text of an agent file's dispatch prompt: its first user message, or ''.
+
+    Claude Code 2.1.x writes attachment records (queued commands, reminders) ahead of the
+    dispatch prompt, so the prompt is no longer line one. Only the first user message within
+    the first PROMPT_SCAN_RECORDS records counts; a later user message never does.
+    """
+    try:
+        with open(path, "r", errors="replace") as fh:
+            for _ in range(PROMPT_SCAN_RECORDS):
+                line = fh.readline()
+                if not line:
+                    break
+                try:
+                    rec = json.loads(line)
+                    msg = rec.get("message")
+                except (ValueError, AttributeError):
+                    continue
+                if isinstance(msg, dict) and msg.get("role", "user") == "user" \
+                        and rec.get("type", "user") == "user":
+                    return _content_text(msg.get("content"))
+    except OSError:
+        return ""
+    return ""
+
+
 def nonce_hits(sdir, nonce):
-    """Every agent file under one subagents dir whose first record holds the nonce line."""
+    """Every agent file under one subagents dir whose dispatch prompt (first user message) holds the nonce line."""
     line = re.compile(r"(?m)^(?:STU-SUPERVISED|STU-NONCE):[ \t]*%s[ \t]*$" % re.escape(nonce))
     return [p for p in sorted(glob.glob(os.path.join(sdir, "agent-*.jsonl")))
             if line.search(first_record_text(p))]
@@ -109,7 +131,12 @@ def find_by_nonce(session, nonce):
     sdir = subagents_dir(session)
     hits = nonce_hits(sdir, nonce)
     if not hits:
-        raise NotFound("no agent file under %s has the nonce line %s" % (sdir, nonce))
+        raise NotFound("no agent file under %s has the nonce line %s (searched %d agent file%s; "
+                       "the line must start a line of an agent's first user message, within "
+                       "its first %d records)"
+                       % (sdir, nonce, len(glob.glob(os.path.join(sdir, "agent-*.jsonl"))),
+                          "" if len(glob.glob(os.path.join(sdir, "agent-*.jsonl"))) == 1 else "s",
+                          PROMPT_SCAN_RECORDS))
     if len(hits) > 1:
         raise NotFound("ambiguous: %d agent files carry the nonce line %s" % (len(hits), nonce))
     return agent_id(hits[0]), hits[0]
