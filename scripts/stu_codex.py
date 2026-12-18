@@ -26,7 +26,7 @@ SOURCES.update({'charter': 'skills/fix-campaign/orchestrator-charter.md',
 # needs deliberate adapter review; a new policy sentence must never be silently discarded.
 RUNTIME_REGIONS = {
     '### Liveness: one deadline timer per dispatch, not a poll\n': '3f3791e00a508967933c1e91c5e678fc14514c80d10b7d36d62384074b7bdd27',
-    '## Routing: which agent, which model\n': '3922f2205dce50c7fd3157d0f3ad778c655b6c95cedd4d7ce4031f261fbc1316',
+    '## Routing: which agent, which model\n': '9dc6e5594a271bf75346e519cc780e9eb501e03368eee3c3bb5246c09bbc358c',
     '## Turn discipline\n': 'a36c37dbf7ccf144b58733f060c211b3fdb437d6d362a6d6a28f8054d91626f0',
     '**After a repair has been sent, a prose-only stop is still interim:**': '5263f78ffb0a85270ee60a1f230b3eb795d1efa9dfd6b8ff5ebe6edfac506b40',
     '## How to wait — never `sleep`\n': '0d2bb69da5f5937b79c49e0a63a42fb35d1c0c8413e866265b4d6998bed41b29',

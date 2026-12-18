@@ -272,6 +272,11 @@ def test_refusal():
         for line in ("ESCALATION: condition 2 \u2014 big\n", "OWNER: \"use opus\"\n"):
             p, r = go("opus", line + resume + "x")
             check("allowed with %s" % line.split(":")[0], (p.stdout, r.get("refused")), ("", None))
+        for hdr in ("Objective: x\nOWNER: \"use opus\"\n", "Models: opus\nRUN: r\n\nESCALATION: condition 1 \u2014 y\n"):
+            p, r = go("opus", hdr + resume + "x")
+            check("reason line after another header is allowed", (p.stdout, r.get("refused")), ("", None))
+        p, r = go("opus", resume + "filler\n" * 40 + "OWNER: \"too late\"\n")
+        check("a reason line past line 30 does not count", r.get("refused"), True)
         p, r = go("opus", "DEEP-PASS: big\n" + resume + "x")
         check("DEEP-PASS does not excuse an orchestrator", r.get("refused"), True)
         p, r = go("sonnet", resume + "x")

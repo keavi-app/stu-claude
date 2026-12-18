@@ -291,7 +291,7 @@ Cycle 2+ applies decisions cycle 1 already made, so Sonnet carries it. Grooming 
 multiplies into the implementer, reviewer and fix rounds beneath it, and the blind supervisor holds
 the least information to judge complexity with: pick the row, do not weigh the issue.
 
-## Off-table seats are recorded, never blocked (2026-12-09)
+## Off-table seats are recorded, never blocked, save one orchestrator resume (2026-12-09)
 
 One large user's transcripts, 2026-11-20 to 2026-12-09: 7,243 seat dispatches, 87% on the routing
 table's model. The 13% off the table used 5.4B of 24.6B tokens. Orchestrators matched the table 90%
@@ -304,7 +304,7 @@ on-table ones, so the loss is visibility and spend, not correctness. A refusal w
 owner-directed work to fix a reporting gap, so the rule records instead: `OWNER:` and `DEEP-PASS:`
 join `ESCALATION:` as the three ways to say why, an objective's model rule covers only the seat
 types it names, and a hook (`scripts/seat_log.py`) logs each `stu:*` dispatch with its line kind. The
-hook never blocks and never fails; where it cannot tell (an orchestrator resume, whose row depends on
+hook never fails and blocks only the one case in the follow-up below; where it cannot tell (an orchestrator resume, whose row depends on
 whether briefs are groomed) it records `unknown` rather than `on`. `stu-seats report` fails with
 `NO LOG` rather than print a zero count, and `scripts/seat_log_test.py` pins the script's table to
 the run skill's.
@@ -329,7 +329,11 @@ orchestrator because the run skill names only the other two. The refusal fails o
 unreadable run directory, any cycle other than a confirmed `2+`, or a model that cannot be resolved
 to a known family never denies; every other seat stays record-only. The refused dispatch still gets
 its row, marked `refused`, and `stu-seats report` counts them. The Codex port registers no seat
-hook, so it has no equivalent; this is stated rather than faked.
+hook, so it has no equivalent; this is stated rather than faked. The refusal reads an `ESCALATION:`
+or `OWNER:` line anywhere in the prompt's first 30 lines, wider than the recorded line kind, so a
+reason that follows an objective or models header is not refused. An omitted `model` is judged as
+the frontmatter opus; if `CLAUDE_CODE_SUBAGENT_MODEL` would have made it run on sonnet it is still
+refused, and the recovery (send `model: "sonnet"`) is harmless.
 
 ## A PR is readied before the gate sees it (2026-12-09)
 

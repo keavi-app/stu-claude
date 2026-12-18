@@ -13,7 +13,7 @@ RECORD, AND REFUSE ONE CASE. The hook exits 0 on every path and writes nothing w
 RUN_HOME. A seat dispatched off its table row is a record, not a refusal: measurement showed
 off-table seats were no likelier to block or be redone, so the cost is visibility and spend. The
 one exception is an orchestrator resume (cycle 2+, groomed briefs on disk) sent on a model other
-than sonnet with no ESCALATION: or OWNER: line (refusal_reason): the hook prints a PreToolUse deny
+than sonnet with no ESCALATION: or OWNER: line (refusal_reason; the line may sit anywhere in the prompt's first 30 lines): the hook prints a PreToolUse deny
 on stdout and the row is marked `refused`. It fails open: any error, an unreadable run directory,
 a cycle that is not exactly `2+`, or an unresolvable model never denies. DEEP-PASS does not count
 for an orchestrator, matching the run skill's "Before every orchestrator dispatch". Only the first 200 characters of the prompt's reason line (the first line after any dispatch header lines)
@@ -197,24 +197,38 @@ def classify(seat, requested, prompt, judgment="", deep_pass=""):
 ORCH_LINE_KINDS = ("escalation", "owner")
 
 
-def refusal_reason(seat, requested, rec):
+HEADER_LINES = 30
+
+
+def has_reason_line(prompt):
+    """True when ESCALATION: or OWNER: starts any of the prompt's first HEADER_LINES lines. Wider
+    than line_kind on purpose: a refusal must not hit a dispatch whose reason follows an
+    objective or models header the recorded line kind does not read past."""
+    for raw in (prompt or "").splitlines()[:HEADER_LINES]:
+        if raw.strip().startswith(("ESCALATION:", "OWNER:")):
+            return True
+    return False
+
+
+def refusal_reason(seat, requested, rec, prompt=""):
     """The deny reason for the one refused case, else ''. Pure: reads only the classified record.
 
     Refused: a stu:orchestrator at cycle 2+ (groomed briefs on disk) whose effective model is a known
-    family other than sonnet and whose reason line is neither ESCALATION: nor OWNER:."""
+    family other than sonnet and with no ESCALATION: or OWNER: line among
+    the prompt's first HEADER_LINES lines."""
     if seat != "orchestrator" or rec.get("cycle") != "2+":
         return ""
     effective = requested or FRONTMATTER.get(seat, "")
     fam = family(effective)
     if fam not in FAMILIES or fam == ORCHESTRATOR_CYCLE2:
         return ""
-    if rec.get("line_kind") in ORCH_LINE_KINDS:
+    if rec.get("line_kind") in ORCH_LINE_KINDS or has_reason_line(prompt):
         return ""
     return ("stu: refused. This is an orchestrator resume with groomed briefs on disk, which the "
-            "routing table sends on sonnet, and it was dispatched on %s with no reason line. Resend "
-            "it with model \"sonnet\", or open the prompt with `ESCALATION: condition <n> \u2014 "
+            "routing table sends on sonnet, and it was dispatched on %s with no ESCALATION: or "
+            "OWNER: line in its first %d lines. Resend it with model \"sonnet\", or open the prompt with `ESCALATION: condition <n> \u2014 "
             "<specific>` or `OWNER: <the owner's words>` (run skill, \"Routing\")."
-            % (requested or "the agent definition's default (" + effective + ")"))
+            % (requested or "the agent definition's default (" + effective + ")", HEADER_LINES))
 
 
 def run_home(cwd):
@@ -267,7 +281,7 @@ def hook(payload):
     if seat == "orchestrator":
         try:
             rec["cycle"] = cycle_of(ti.get("prompt") or "")
-            reason = refusal_reason(seat, requested, rec)
+            reason = refusal_reason(seat, requested, rec, ti.get("prompt") or "")
         except Exception:
             reason = ""   # fail open
         if reason:
