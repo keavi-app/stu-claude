@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.37
+
+- `stu-ctx --nonce`, `stu-tree --nonce` and the fleet run board's actuals found no supervisor
+  on current Claude Code: it writes attachment records ahead of an agent's dispatch prompt, so
+  the prompt is no longer the file's first line and the nonce line was never seen (the board
+  recorded "actuals: unavailable"). The lookup now reads the agent's first user message within
+  the first 40 records. A nonce that appears only in an attachment still does not match, and
+  the old layout (prompt on line one) still does. When nothing matches, the error now says how
+  many agent files it searched and where.
+
 ## 0.2.36
 
 - The seat hook now refuses one dispatch: a `stu:orchestrator` resume with groomed briefs on disk

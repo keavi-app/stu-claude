@@ -207,6 +207,32 @@ class Nonce(unittest.TestCase):
                 {"type": "text", "text": "STU-NONCE: block-nonce-1"}]}}) + "\n")
         self.assertEqual(agent_tree.find_by_nonce(SESSION, "block-nonce-1")[0], "b1")
 
+    def test_prompt_after_attachment_records_is_found(self):
+        # Claude Code 2.1.x: attachment records come before the dispatch prompt.
+        self.f.agent("c1", 1)
+        with open(os.path.join(self.f.sdir, "agent-c1.jsonl"), "w") as fh:
+            for i in range(3):
+                fh.write(json.dumps({"type": "attachment", "agentId": "c1", "attachment": {
+                    "type": "queued_command", "prompt": "STU-NONCE: attach-only-1"}}) + "\n")
+            fh.write(prompt_record("hi\nSTU-SUPERVISED: late-prompt-1\n", "c1"))
+        self.assertEqual(agent_tree.find_by_nonce(SESSION, "late-prompt-1")[0], "c1")
+        with self.assertRaises(agent_tree.NotFound):  # a nonce only in an attachment is no prompt
+            agent_tree.find_by_nonce(SESSION, "attach-only-1")
+
+    def test_nonce_in_subagent_folder_only(self):
+        # The session's top-level jsonl never holds it; only subagents/ does.
+        with open(os.path.join(self.f.root, "proj-a", SESSION + ".jsonl"), "w") as fh:
+            fh.write(prompt_record("nothing here", "top"))
+        self.f.agent("s1", 1, prompt="STU-SUPERVISED: sub-only-nonce-1")
+        self.assertEqual(agent_tree.find_by_nonce(SESSION, "sub-only-nonce-1")[0], "s1")
+
+    def test_zero_matches_names_what_was_searched(self):
+        self.f.agent("a1", 1, prompt="STU-NONCE: someone-else")
+        with self.assertRaises(agent_tree.NotFound) as cm:
+            agent_tree.find_by_nonce(SESSION, "not-present-1")
+        self.assertIn(self.f.sdir, str(cm.exception))
+        self.assertIn("searched 1 agent file", str(cm.exception))
+
     def test_zero_matches_raises(self):
         self.f.agent("a1", 1, prompt="STU-NONCE: someone-else")
         with self.assertRaises(agent_tree.NotFound):
@@ -223,7 +249,7 @@ class Nonce(unittest.TestCase):
         with self.assertRaises(agent_tree.NotFound):
             agent_tree.find_by_nonce(SESSION, "nonce-in-prose-1")
 
-    def test_only_the_first_record_counts(self):
+    def test_only_the_first_user_message_counts(self):
         self.f.agent("a1", 1)
         with open(os.path.join(self.f.sdir, "agent-a1.jsonl"), "a") as fh:
             fh.write(prompt_record("STU-NONCE: later-record-1", "a1"))
