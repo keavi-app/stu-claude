@@ -9,10 +9,14 @@ Two entry points, one file:
   seat_log.py report [--since <iso>] [--session <id>]
                                   (bin/stu-seats) summarises that log.
 
-RECORD, NEVER BLOCK. The hook exits 0 on every path, writes nothing to stdout (never a deny decision; stu_env may warn on stderr), and
-writes nothing when it cannot find RUN_HOME. A seat dispatched off its table row is a record,
-not a refusal: measurement showed off-table seats were no likelier to block or be redone, so
-the cost is visibility and spend. Only the first 200 characters of the prompt's reason line (the first line after any dispatch header lines)
+RECORD, AND REFUSE ONE CASE. The hook exits 0 on every path and writes nothing when it cannot find
+RUN_HOME. A seat dispatched off its table row is a record, not a refusal: measurement showed
+off-table seats were no likelier to block or be redone, so the cost is visibility and spend. The
+one exception is an orchestrator resume (cycle 2+, groomed briefs on disk) sent on a model other
+than sonnet with no ESCALATION: or OWNER: line (refusal_reason; the line may sit anywhere in the prompt's first 30 lines): the hook prints a PreToolUse deny
+on stdout and the row is marked `refused`. It fails open: any error, an unreadable run directory,
+a cycle that is not exactly `2+`, or an unresolvable model never denies. DEEP-PASS does not count
+for an orchestrator, matching the run skill's "Before every orchestrator dispatch". Only the first 200 characters of the prompt's reason line (the first line after any dispatch header lines)
 are kept; the rest of the prompt is never logged.
 
 THE TABLE lives here as data and is checked against the run skill's routing table by
@@ -190,6 +194,40 @@ def classify(seat, requested, prompt, judgment="", deep_pass=""):
     return {"table": want, "on_table": on, "line_kind": kind, "line": line}
 
 
+HEADER_LINES = 30
+
+
+def has_reason_line(prompt):
+    """True when ESCALATION: or OWNER: starts any of the prompt's first HEADER_LINES lines. Wider
+    than line_kind on purpose: a refusal must not hit a dispatch whose reason follows an
+    objective or models header the recorded line kind does not read past."""
+    for raw in (prompt or "").splitlines()[:HEADER_LINES]:
+        if raw.strip().startswith(("ESCALATION:", "OWNER:")):
+            return True
+    return False
+
+
+def refusal_reason(seat, requested, rec, prompt=""):
+    """The deny reason for the one refused case, else ''. Pure: reads only the classified record.
+
+    Refused: a stu:orchestrator at cycle 2+ (groomed briefs on disk) whose effective model is a known
+    family other than sonnet and with no ESCALATION: or OWNER: line among
+    the prompt's first HEADER_LINES lines."""
+    if seat != "orchestrator" or rec.get("cycle") != "2+":
+        return ""
+    effective = requested or FRONTMATTER.get(seat, "")
+    fam = family(effective)
+    if fam not in FAMILIES or fam == ORCHESTRATOR_CYCLE2:
+        return ""
+    if has_reason_line(prompt):
+        return ""
+    return ("stu: refused. This is an orchestrator resume with groomed briefs on disk, which the "
+            "routing table sends on sonnet, and it was dispatched on %s with no ESCALATION: or "
+            "OWNER: line in its first %d lines. Resend it with model \"sonnet\", or open the prompt with `ESCALATION: condition <n> \u2014 "
+            "<specific>` or `OWNER: <the owner's words>` (run skill, \"Routing\")."
+            % (requested or "the agent definition's default (" + effective + ")", HEADER_LINES))
+
+
 def run_home(cwd):
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import stu_env
@@ -236,12 +274,22 @@ def hook(payload):
            "session": str(payload.get("session_id") or ""), "type": st,
            "model": requested or "default"}
     rec.update(classify(seat, requested, ti.get("prompt") or "", judgment, deep))
+    reason = ""
+    if seat == "orchestrator":
+        try:
+            rec["cycle"] = cycle_of(ti.get("prompt") or "")
+            reason = refusal_reason(seat, requested, rec, ti.get("prompt") or "")
+        except Exception:
+            reason = ""   # fail open
+        if reason:
+            rec["refused"] = True
     os.makedirs(os.path.dirname(path), exist_ok=True)
     fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
     try:
         os.write(fd, (json.dumps(rec, sort_keys=True) + "\n").encode("utf-8"))
     finally:
         os.close(fd)
+    return reason
 
 
 def pct(on, off):
@@ -272,6 +320,7 @@ def report(rows, malformed=0):
         lines.append("unreadable log lines skipped: %d" % malformed)
     off = sum(1 for r in rows if r.get("on_table") == "off")
     nl = sum(1 for r in rows if r.get("on_table") == "off" and r.get("line_kind") == "none")
+    lines.append("Dispatches refused: %d" % sum(1 for r in rows if r.get("refused")))
     lines.append("Seats off-table: %d (no line: %d)" % (off, nl))
     return "\n".join(lines) + "\n"
 
@@ -328,9 +377,13 @@ def main(argv):
         return cmd_report(argv[2:])
     try:
         raw = sys.stdin.read()
-        hook(json.loads(raw))
+        reason = hook(json.loads(raw))
+        if reason:
+            sys.stdout.write(json.dumps({"hookSpecificOutput": {
+                "hookEventName": "PreToolUse", "permissionDecision": "deny",
+                "permissionDecisionReason": reason}}))
     except BaseException:
-        pass   # a hook is inert: it never fails a dispatch
+        pass   # a hook is inert: any error is no deny and never fails a dispatch
     return 0
 
 

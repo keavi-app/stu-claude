@@ -25,5 +25,6 @@ section "Supervised mode" first, because it changes three things and nothing els
 
 Every other rule of the run skill applies unchanged, including the one-line record for a seat
 dispatched off its table row (`OWNER:`, `DEEP-PASS:` or `ESCALATION:`, run skill "Routing"; an
-objective's model rule covers only the seat types it names), and including the ban on opening a handoff,
+objective's model rule covers only the seat types it names; the seat hook refuses an orchestrator
+resume on groomed briefs that lacks its line, and `stu-seats report` counts the refusals), and including the ban on opening a handoff,
 writing production code, or dispatching two orchestrators for one unit list.

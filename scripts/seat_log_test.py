@@ -2,7 +2,7 @@
 """Regression suite for seat_log.py (the seat-model record and its stu-seats report).
 
 Decisions pinned: the script's table equals the run skill's routing table and the agents'
-frontmatter; a model is judged by family; a missing line is a record, never a refusal; the hook
+frontmatter; a model is judged by family; a missing line is a record, never a refusal, except for one orchestrator resume (test_refusal); the hook
 exits 0, writes no stdout and nothing to the log when it cannot find RUN_HOME, for a non-stu type, or on
 garbage input; only the first 200 characters of the opening line are logged; the report prints
 NO LOG (exit 1) for a missing, empty or fully filtered log, never a zero-count pass.
@@ -199,7 +199,7 @@ def test_hook():
         p = hook(repo, env, agent("s1", "stu:implementer", "opus",
                                   "OWNER: \"opus please\"\n" + secret, repo))
         check("exit 0", p.returncode, 0)
-        check("no stdout, so no deny decision", p.stdout, "")
+        check("an implementer is never denied: no stdout", p.stdout, "")
         rows = [json.loads(l) for l in open(log)]
         check("one row", len(rows), 1)
         r = rows[0]
@@ -230,6 +230,88 @@ def test_hook():
         p = hook(repo, env, agent("s1", "stu:implementer", "opus", "x", repo))
         check("no RUN_HOME: exit 0", (p.returncode, p.stdout), (0, ""))
         check("no RUN_HOME: nothing written", os.path.exists(home), False)
+
+
+def make_run_dir(d, groomed=True, briefs=True):
+    run = os.path.join(d, "run")
+    os.makedirs(os.path.join(run, "handoffs"))
+    if briefs:
+        os.makedirs(os.path.join(run, "briefs"))
+        if groomed:
+            with open(os.path.join(run, "briefs", "1-brief.md"), "w") as fh:
+                fh.write("# b\n## What to do\nx\n## Verification bar\ny\n")
+    return os.path.join(run, "handoffs", "h.md")
+
+
+def test_refusal():
+    with tempfile.TemporaryDirectory() as d:
+        repo, home, env = make_world(d)
+        log = os.path.join(home, "runs", "seats.jsonl")
+        handoff = make_run_dir(d)
+
+        def go(model, prompt, st="stu:orchestrator"):
+            p = hook(repo, env, agent("s1", st, model, prompt, repo))
+            last = json.loads(open(log).readlines()[-1])
+            return p, last
+
+        resume = "HANDOFF: %s\n" % handoff
+        p, r = go("opus", resume + "run it")
+        out = json.loads(p.stdout)["hookSpecificOutput"]
+        check("refused: exit 0", p.returncode, 0)
+        check("refused: deny decision", (out["hookEventName"], out["permissionDecision"]),
+              ("PreToolUse", "deny"))
+        check("refusal tells the dispatcher both ways out",
+              ('"sonnet"' in out["permissionDecisionReason"],
+               "ESCALATION:" in out["permissionDecisionReason"],
+               "OWNER:" in out["permissionDecisionReason"]), (True, True, True))
+        check("refused row is logged and marked", (r["refused"], r["on_table"]), (True, "off"))
+        p, r = go(None, resume + "run it")
+        check("omitted model inherits opus: refused", (p.stdout != "", r.get("refused")), (True, True))
+        p, r = go("claude-opus-4-1", resume + "x")
+        check("pinned opus ID: refused", r.get("refused"), True)
+        for line in ("ESCALATION: condition 2 \u2014 big\n", "OWNER: \"use opus\"\n"):
+            p, r = go("opus", line + resume + "x")
+            check("allowed with %s" % line.split(":")[0], (p.stdout, r.get("refused")), ("", None))
+        for hdr in ("Objective: x\nOWNER: \"use opus\"\n", "Models: opus\nRUN: r\n\nESCALATION: condition 1 \u2014 y\n"):
+            p, r = go("opus", hdr + resume + "x")
+            check("reason line after another header is allowed", (p.stdout, r.get("refused")), ("", None))
+        p, r = go("opus", resume + "filler\n" * 40 + "OWNER: \"too late\"\n")
+        check("a reason line past line 30 does not count", r.get("refused"), True)
+        p, r = go("opus", resume + "\n" * 40 + "OWNER: \"too late\"\n")
+        check("a reason line past 30 blank lines does not count", r.get("refused"), True)
+        p, r = go("opus", "DEEP-PASS: big\n" + resume + "x")
+        check("DEEP-PASS does not excuse an orchestrator", r.get("refused"), True)
+        p, r = go("sonnet", resume + "x")
+        check("sonnet allowed", (p.stdout, r.get("refused")), ("", None))
+        p, r = go("inherit", resume + "x")
+        check("unresolvable model never refused", (p.stdout, r.get("refused")), ("", None))
+        p, r = go("opus", "HANDOFF: NONE\nx")
+        check("cycle 1 never refused", (p.stdout, r.get("refused")), ("", None))
+        p, r = go("opus", "no handoff line")
+        check("unknown cycle never refused", (p.stdout, r.get("refused")), ("", None))
+        p, r = go("opus", "HANDOFF: %s/nowhere/handoffs/h.md\nx" % d)
+        check("unreadable run dir never refused", (p.stdout, r.get("refused")), ("", None))
+        for st in ("stu:implementer", "stu:reviewer", "stu:settler", "stu:scout"):
+            p, r = go("opus", resume + "x", st)
+            check("%s never refused" % st, (p.stdout, r.get("refused")), ("", None))
+        p = hook(repo, env, None, raw="{broken")
+        check("malformed input never refused", (p.returncode, p.stdout), (0, ""))
+    with tempfile.TemporaryDirectory() as d:
+        repo, home, env = make_world(d)
+        for kw, name in (({"groomed": False}, "2+ungroomed"), ({"briefs": False}, "no briefs dir")):
+            sub = os.path.join(d, name.replace(" ", ""))
+            os.makedirs(sub)
+            h = make_run_dir(sub, **kw)
+            p = hook(repo, env, agent("s", "stu:orchestrator", "opus", "HANDOFF: %s\nx" % h, repo))
+            check("%s never refused" % name, p.stdout, "")
+    with tempfile.TemporaryDirectory() as d:
+        log = os.path.join(d, "seats.jsonl")
+        write_log(log, [row("2026-12-01T00:00:00Z", "a", "stu:orchestrator", "off", "none"),
+                        dict(row("2026-12-01T00:00:01Z", "a", "stu:orchestrator", "off", "none"),
+                             refused=True)])
+        rc, out = report(dict(os.environ, SEAT_LOG_FILE=log))
+        check("report counts refusals", "Dispatches refused: 1" in out.splitlines(), True)
+        check("summary stays last", out.splitlines()[-1], "Seats off-table: 2 (no line: 2)")
 
 
 def write_log(path, rows):

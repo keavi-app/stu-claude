@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.36
+
+- The seat hook now refuses one dispatch: a `stu:orchestrator` resume with groomed briefs on disk
+  that is sent on a model other than sonnet (an omitted `model` inherits opus) with no
+  `ESCALATION:` or `OWNER:` line. The refusal tells the dispatcher to resend on sonnet or add the
+  line. Measured: 33 such orchestrator dispatches went out on opus over a week, none with a line,
+  despite the run skill already calling it a violation. Everything else stays record-only, and the
+  hook fails open on any error or unreadable state. `stu-seats report` prints `Dispatches refused`.
+  The Codex port has no seat hook, so nothing changes there.
+
 ## 0.2.35
 
 - A `direct` row can merge with `--admin`. The new row key `merge_admin: true|false` (default

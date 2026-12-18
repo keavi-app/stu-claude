@@ -1262,8 +1262,14 @@ opens with `ESCALATION: condition <n> — <specific>` naming one of the orchestr
 conditions (`${CLAUDE_PLUGIN_ROOT}/agents/orchestrator.md`, "Opus escalation"), or with `OWNER:`
 quoting the owner's words that asked for that model for the orchestrator itself. Without a line,
 set `model: "sonnet"` and send that: the dispatch is never sent non-sonnet, so there is nothing to
-count. Only a dispatch that carries an `ESCALATION:` line increments the scoreboard's `Model
-overrides: n`, and it increments by one; an `OWNER:` line does not.
+count. The seat hook refuses exactly this dispatch: a `stu:orchestrator` resume with groomed
+briefs, on a non-sonnet model or an omitted `model`, whose prompt has no `ESCALATION:` or `OWNER:`
+line among its first 30 lines (a `DEEP-PASS:` line does not excuse an orchestrator). The refusal
+says to resend on sonnet or add the line. Why: design-rationale.md, "Off-table seats are recorded,
+never blocked, save one orchestrator resume", follow-up.
+
+Only a dispatch that carries an `ESCALATION:` line increments the scoreboard's `Model overrides: n`,
+and it increments by one; an `OWNER:` line does not.
 
 **The last row** wins only on a pass whose tokens are overwhelmingly cache reads and whose output
 is small — one deep read of a large context that emits a verdict. It is not a cost measure and
@@ -1290,10 +1296,11 @@ whoever dispatches it and whichever row it is:
 
 An objective's model rule covers the seat types it names, and a dispatcher quotes it rather than
 extending it to others: "Opus for judgment" is the judgment seats, not implementers. A missing
-line is a record, not a refusal: dispatch goes ahead. A hook (`hooks/hooks.json`) appends every
+line is a record, not a refusal: dispatch goes ahead (the one exception is the orchestrator resume
+above). A hook (`hooks/hooks.json`) appends every
 `stu:*` dispatch, its model and its line kind to `<RUN_HOME>/runs/seats.jsonl`; `stu-seats report
-[--since <iso>] [--session <id>]` reads it and never blocks anything. Why: design-rationale.md,
-"Off-table seats are recorded, never blocked".
+[--since <iso>] [--session <id>]` reads it and counts the refusals. Why: design-rationale.md,
+"Off-table seats are recorded, never blocked, save one orchestrator resume".
 
 **Passing the model is explicit, and an omission is not neutral.** The choice rides on the `Agent`
 tool's `model` field, which overrides the agent definition's frontmatter. Leaving it off silently
