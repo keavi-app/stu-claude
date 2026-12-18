@@ -11,7 +11,7 @@
                                         --token releases only the lock that take gave T for
   stu-fleet lock status                 the holder, if any
   stu-fleet lock arm --slug OWNER/REPO --pr N --sha SHA --method M [--label NAME] [--no-auto] --token T|--no-lock
-  stu-fleet lock merge-at --slug OWNER/REPO --pr N --sha SHA --method M --token T|--no-lock
+  stu-fleet lock merge-at --slug OWNER/REPO --pr N --sha SHA --method M [--admin] --token T|--no-lock
                                         run that stu-forge verb in the same locked step that
                                         re-reads the hold and the lock (--no-lock: the hold only)
 
@@ -769,6 +769,8 @@ def cmd_lock(sub, a):
                     argv += ["--" + k, a[k]]
             if a.get("no-auto"):
                 argv.append("--no-auto")
+            if a.get("admin"):
+                argv.append("--admin")
             code, known = forge_act(argv, st)
             if known and not a.get("no-lock"):
                 del lock["writing"]
@@ -4145,7 +4147,7 @@ SPEC = {
     ("lock", "release"): (("pr", "slug", "token"), ("landed",)),
     ("lock", "status"): ((), ()),
     ("lock", "arm"): (("slug", "pr", "sha", "method", "label", "token"), ("no-auto", "no-lock")),
-    ("lock", "merge-at"): (("slug", "pr", "sha", "method", "token"), ("no-lock",)),
+    ("lock", "merge-at"): (("slug", "pr", "sha", "method", "token"), ("no-lock", "admin")),
 }
 # commands whose first argument after the subcommand is the program file
 PROGRAM_SPEC = {

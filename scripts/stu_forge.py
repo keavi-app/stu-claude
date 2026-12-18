@@ -407,7 +407,12 @@ def _merge_fail(rc, out, err):
 
 
 def v_merge_at(a):
-    rc, out, err = _gh(_merge_args(a, False))
+    """--admin adds gh's --admin (bypass the base branch's rules): the row's merge_admin, the
+    owner's standing authority. arm takes no --admin: an auto-merge waits for the rules instead."""
+    args = _merge_args(a, False)
+    if "admin" in a:
+        args.append("--admin")
+    rc, out, err = _gh(args)
     if rc != 0:
         raise Fail(_merge_fail(rc, out, err), err or out)
     return ["MERGED " + a["sha"]]
@@ -544,6 +549,8 @@ def v_default_branch(a):
 
 
 def v_visibility(a):
+    """One result line, `VISIBILITY public` or `VISIBILITY private` (internal reads as private),
+    then the terminal `OK`: a caller compares the word after `VISIBILITY `, not the whole output."""
     _need(a, "slug")
     out = _gh_ok(["repo", "view", a["slug"], "--json", "visibility"])
     try:
@@ -971,7 +978,7 @@ VERBS = {
     "required-checks": (v_required_checks, ("slug", "base"), (), True),
     "mergeable": (v_mergeable, ("slug", "pr"), (), True),
     "repo-settings": (v_repo_settings, ("slug", "base"), ("allow-unavailable-rules",), True),
-    "merge-at": (v_merge_at, ("slug", "pr", "sha", "method"), (), True),
+    "merge-at": (v_merge_at, ("slug", "pr", "sha", "method"), ("admin",), True),
     "arm": (v_arm, ("slug", "pr", "sha", "method", "label"), ("no-auto",), True),
     "disarm": (v_disarm, ("slug", "pr", "label", "workflow"), (), True),
     "claim-state": (v_claim_state, ("slug", "pr", "label", "workflow"), (), True),

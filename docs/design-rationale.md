@@ -959,3 +959,22 @@ awaiting its owner's merge.
   closes as a report-only `PASSED_IDS` unit does. The cost is that a run can end `DONE` with held
   PRs unmerged, and a unit with `after:` on one waits as `predecessor-not-landed` until a human
   merges it; the `REASON: held: ...` line and the `Passed:` entry say which PRs those are.
+
+## A direct row can merge with `--admin` (2026-12-18)
+
+An owner's base branch required one approving review, and the owner opened the PRs. GitHub does
+not let an author approve their own PR, so every PR that passed the gate still failed at
+`gh pr merge`, and the owner merged each by hand with `--admin`, which they had standing authority
+to do.
+
+- **A row key, not a gate judgment.** `merge_admin: true` is the owner's written, standing
+  authority, set once in the config. The gate never decides on its own to bypass a rule, and the
+  key changes only the merge call: every gate row still has to pass first.
+- **It skips required checks too.** `--admin` bypasses every rule on the base branch, not only the
+  approval: the forge no longer refuses a merge with red or missing required checks. The gate's CI
+  row is then the only CI guard, so a `ci: none` row or a skipped check that counts as success can
+  merge where the forge would have refused. The key belongs on a row whose CI row the owner trusts.
+- **Direct rows only.** `--admin` is meaningful only for the gate's own merge. `gh pr merge --auto
+  --admin` contradicts itself (auto-merge waits for the rules that `--admin` skips), so `arm`
+  takes no `--admin`, and `stu-env` refuses the key on any other merge mode rather than ignoring
+  it, so an owner who set it on a label-handoff row is told it does nothing there.

@@ -122,7 +122,9 @@ family), then `stu-env --repo <name>` for each row. **Any nonzero `stu-env` exit
 printing its stderr verbatim.** Per row, from the row's keys:
 
 - `VISIBILITY` is compared with `stu-forge visibility --slug <REPO_SLUG>` only for a row whose
-  `VISIBILITY` is set explicitly (`public` or `private`); `unset` is never compared. A mismatch, or
+  `VISIBILITY` is set explicitly (`public` or `private`); `unset` is never compared. The verb
+  prints two lines, `VISIBILITY <public|private>` then `OK`: compare the word after `VISIBILITY `
+  on the first line, never the whole output. A mismatch, or
   a forge `ERROR` on such a row, stops.
 - `stu-forge repo-settings --slug <REPO_SLUG> --base <the row's BASE>`. Stop when the row's
   `MERGE_METHOD` is not allowed (its `SETTING <method>` is `off`); when a `label-handoff` row that

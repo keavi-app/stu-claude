@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.2.35
+
+- A `direct` row can merge with `--admin`. The new row key `merge_admin: true|false` (default
+  `false`) makes the merge gate's own merge pass `gh pr merge --admin`, for an owner whose base
+  branch requires an approval they cannot give their own PR. It is the owner's standing authority
+  to bypass the base branch's rules; every gate row still has to pass first. `stu-env` prints it
+  as `MERGE_ADMIN` and refuses it (exit 3) on any merge mode but `direct`. `stu-forge merge-at`
+  and `stu-fleet lock merge-at` take a new `--admin` flag; `arm` does not, since an auto-merge
+  waits for the rules that `--admin` skips.
+- The run's objective template now says that in a family of two or more rows every unit ID is
+  written `<repo>#<n>` or `<repo>:<slug>`; `stu-run-check` rejects a bare `42` there.
+- Documented that `stu-forge visibility` prints `VISIBILITY <public|private>` and then `OK`, so a
+  caller compares the word, not the whole output. The output is unchanged.
+
 ## 0.2.34
 
 - Extra gate rows and after-pass steps can use placeholders. A row's `run:` and a step's `run:`
