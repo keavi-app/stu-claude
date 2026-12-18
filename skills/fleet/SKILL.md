@@ -430,7 +430,7 @@ not Claude Code writes its own seven lines in `codex/runtime.md`.
    skill's routing table gives them. A seat sent on a model other than its table row (a `Models:`
    value, an owner's words) opens its prompt with `OWNER: <the words or the program line>` or
    `DEEP-PASS: <the large context read>` (run skill, "Routing"); a missing line is recorded by the
-   seat hook, never refused. The fleet board does not carry the seat count: each run's morning
+   seat hook, and refused only for an orchestrator resume on groomed briefs (run skill, "Routing"). The fleet board does not carry the seat count: each run's morning
    line does.
 3. **Wait:** the completion notification of the background `Agent` call, plus one background
    `Bash` command per supervisor (`stu-deadline --seconds 5400 --label <supervisor>` with `run_in_background` and

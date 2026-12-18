@@ -24,6 +24,7 @@ section "Supervised mode" first, because it changes three things and nothing els
   with `cp`) and check it with `stu-run-check --supervisor-return <run-dir>/supervisor-return.txt`.
 
 Every other rule of the run skill applies unchanged, including the one-line record for a seat
-dispatched off its table row (`OWNER:`, `DEEP-PASS:` or `ESCALATION:`, run skill "Routing"; an
+dispatched off its table row (the seat hook refuses an orchestrator resume on groomed briefs that lacks
+it, and `stu-seats report` counts the refusals) (`OWNER:`, `DEEP-PASS:` or `ESCALATION:`, run skill "Routing"; an
 objective's model rule covers only the seat types it names), and including the ban on opening a handoff,
 writing production code, or dispatching two orchestrators for one unit list.

@@ -114,7 +114,7 @@ A `PreToolUse` hook is the publish guard's tool-call half; see Publishing safely
 | `stu-env` | Resolves this repo's paths and config; `stu-env section <id>` prints one config answer. |
 | `stu-claims` | A shared claims file, so two concurrent runs never work the same unit. |
 | `stu-ctx` | Prints this session's context size, band, and growth; `--nonce` measures a subagent's own transcript instead. |
-| `stu-seats` | `stu-seats report [--since <iso>] [--session <id>]`: which model each seat ran on against the routing table, and how many off-table seats named a reason. |
+| `stu-seats` | `stu-seats report [--since <iso>] [--session <id>]`: which model each seat ran on against the routing table, how many off-table seats named a reason, and how many orchestrator resumes the hook refused. |
 | `stu-deadline` | `--seconds N --label TEXT`: a liveness deadline timer on wall-clock time, so it still fires after the machine slept. |
 | `stu-ledger` | Records and reviews observation-ledger entries: `add`, `note`, `count`, `list`, `search`, and (kata only) `drop`, `promote`, `keep`. `ledger_backend: files` (default) writes inbox files; `kata` (experimental) keeps entries as kata issues. |
 | `stu-tree` | Lists a subagent's live descendants and exits 0 when any is running. |

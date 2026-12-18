@@ -1262,7 +1262,10 @@ opens with `ESCALATION: condition <n> — <specific>` naming one of the orchestr
 conditions (`${CLAUDE_PLUGIN_ROOT}/agents/orchestrator.md`, "Opus escalation"), or with `OWNER:`
 quoting the owner's words that asked for that model for the orchestrator itself. Without a line,
 set `model: "sonnet"` and send that: the dispatch is never sent non-sonnet, so there is nothing to
-count. Only a dispatch that carries an `ESCALATION:` line increments the scoreboard's `Model
+count. The seat hook now refuses exactly this dispatch (a `stu:orchestrator` resume with groomed
+briefs, on a non-sonnet model or an omitted `model`, with no `ESCALATION:` or `OWNER:` line; a
+`DEEP-PASS:` line does not excuse an orchestrator): the refusal says to resend on sonnet or add
+the line. Why: design-rationale.md, "Off-table seats are recorded, never blocked", follow-up. Only a dispatch that carries an `ESCALATION:` line increments the scoreboard's `Model
 overrides: n`, and it increments by one; an `OWNER:` line does not.
 
 **The last row** wins only on a pass whose tokens are overwhelmingly cache reads and whose output
@@ -1290,9 +1293,10 @@ whoever dispatches it and whichever row it is:
 
 An objective's model rule covers the seat types it names, and a dispatcher quotes it rather than
 extending it to others: "Opus for judgment" is the judgment seats, not implementers. A missing
-line is a record, not a refusal: dispatch goes ahead. A hook (`hooks/hooks.json`) appends every
+line is a record, not a refusal: dispatch goes ahead (the one exception is the orchestrator resume
+above). A hook (`hooks/hooks.json`) appends every
 `stu:*` dispatch, its model and its line kind to `<RUN_HOME>/runs/seats.jsonl`; `stu-seats report
-[--since <iso>] [--session <id>]` reads it and never blocks anything. Why: design-rationale.md,
+[--since <iso>] [--session <id>]` reads it and counts the refusals. Why: design-rationale.md,
 "Off-table seats are recorded, never blocked".
 
 **Passing the model is explicit, and an omission is not neutral.** The choice rides on the `Agent`

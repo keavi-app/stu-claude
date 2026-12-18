@@ -314,6 +314,23 @@ reason line, and the run skill now requires a `HANDOFF: <absolute path>` line on
 dispatch (`NONE` in cycle 1), because a cycle-2+ resume was otherwise unreadable from the prompt and
 every one recorded `unknown`.
 
+### Follow-up: one narrow refusal (2026-12-18)
+
+Re-measured over the next week on one large user's runs: 94% of 1,894 seats were on-table, but 48% of
+the 118 off-table seats still carried no reason line (43% before). 35 of the 57 were orchestrators,
+and 33 of those were orchestrator resumes on opus in a run whose briefs were already groomed, none
+with an `ESCALATION:` or `OWNER:` line. The run skill already called that a violation and said to
+send sonnet when there is no line; prose alone did not hold. So `scripts/seat_log.py` now denies
+exactly that dispatch (PreToolUse `permissionDecision: deny`, with the reason telling the dispatcher
+to resend on sonnet or open with the line). It is not the owner-directed work the original decision
+protected: an owner who wants opus says so in an `OWNER:` line, which passes, and the table row is
+read off a fact (groomed briefs on disk), never a judgment. `DEEP-PASS:` does not excuse an
+orchestrator because the run skill names only the other two. The refusal fails open: any error, an
+unreadable run directory, any cycle other than a confirmed `2+`, or a model that cannot be resolved
+to a known family never denies; every other seat stays record-only. The refused dispatch still gets
+its row, marked `refused`, and `stu-seats report` counts them. The Codex port registers no seat
+hook, so it has no equivalent; this is stated rather than faked.
+
 ## A PR is readied before the gate sees it (2026-12-09)
 
 Of 1,205 merge-gate dispatches in the same window, 205 returned `GATE: FAIL`. 79 were a declined
