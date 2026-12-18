@@ -277,6 +277,15 @@ def test_merge_arm():
     rc, lines, _, _ = forge(["merge-at", "--slug", S, "--pr", "5", "--sha", SHA, "--method", "merge"],
                             {"pr merge": {"rc": 1, "stderr": "X Pull request merge failed: Head branch was modified. Review and try the merge again."}})
     check("merge_at_wrong_head_is_error", (rc, errcls(lines)), (3, "moved-head"))
+    check("merge_at_no_admin_by_default", "--admin" in calls[0], False)
+    rc, lines, calls, _ = forge(["merge-at", "--slug", S, "--pr", "5", "--sha", SHA, "--method", "squash",
+                                 "--admin"], {"pr merge": {"rc": 0}})
+    check("merge_at_admin_adds_admin", (rc, lines, len(calls), calls[0].split()[-1],
+                                        "--match-head-commit " + SHA in calls[0]),
+          (0, ["MERGED " + SHA, "OK"], 1, "--admin", True))
+    rc, lines, calls, _ = forge(["arm", "--slug", S, "--pr", "5", "--sha", SHA, "--method", "squash",
+                                 "--label", "ready", "--admin"], {"pr merge": {"rc": 0}, "pr edit": {"rc": 0}})
+    check("arm_refuses_admin", (rc, errcls(lines), calls), (3, "usage", []))
     fx = {"pr merge": {"rc": 0}, "pr edit": {"rc": 0}}
     rc, lines, calls, _ = forge(["arm", "--slug", S, "--pr", "5", "--sha", SHA, "--method", "squash",
                                  "--label", "ready"], fx)

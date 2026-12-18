@@ -54,7 +54,7 @@ NO_CONFIG = "stu: no config for this repo — run /stu:init"
 BASE_KEYS = ["MAIN_CHECKOUT", "REPO_ROOT", "PROJECT", "OWNER", "PROJECT_GUIDE",
              "RUN_HOME", "WORKTREES_DIR", "GITHUB_REPO", "CONFIG_PATH"]
 ROW_KEYS = ["REPO_NAME", "REPO_SLUG", "REMOTE", "BASE", "BASE_SOURCE", "VISIBILITY", "MODE",
-            "MERGE_MODE", "MERGE_METHOD", "CI_KIND", "REQUIRED_CHECKS", "TAG_BY",
+            "MERGE_MODE", "MERGE_METHOD", "MERGE_ADMIN", "CI_KIND", "REQUIRED_CHECKS", "TAG_BY",
             "TAG_FORMAT", "VERSION_RULE", "PIN_FILES", "HUMAN_CHECKPOINTS", "ISSUES_REPO",
             "FAMILY_ROWS", "IS_HOME", "GH_HOST", "GH_REPO", "INITIAL_VERSION",
             "CI_SKIPPED_IS_SUCCESS"]
@@ -778,6 +778,7 @@ def _resolve(cwd, require_config, repo, forge_lookup, full):
     mode = r.get("mode") or "work"
     ci_kind = r.get("ci") or "aggregator"
     merge_mode, base, base_source, skipped = "direct", "", "", "false"
+    merge_admin = "false"
     merge_lock = "off"
     fleet_max_lanes = "4"
     owner_hold = "owner-only"
@@ -810,6 +811,15 @@ def _resolve(cwd, require_config, repo, forge_lookup, full):
                 raise ConfigError(
                     "row %s: merge mode direct-push cannot combine with 'human_checkpoints: "
                     "before-push' (there is no PR to wait on); drop one of them" % name)
+            merge_admin = (r.get("merge_admin") or "false").strip().lower()
+            if merge_admin not in ("true", "false"):
+                raise ConfigError("row %s: merge_admin must be true or false, not %r"
+                                  % (name, r.get("merge_admin")))
+            if merge_admin == "true" and merge_mode != "direct":
+                raise ConfigError(
+                    "row %s: 'merge_admin: true' needs merge mode direct (it adds --admin to "
+                    "the gate's own merge), but the merge mode is %s; remove 'merge_admin:' or "
+                    "set 'merge_mode: direct'" % (name, merge_mode))
             if ci_kind == "list" and not _csv(r.get("required_checks", "")):
                 raise ConfigError("row %s: 'ci: list' needs 'required_checks:' (comma-"
                                   "separated check names); add it" % name)
@@ -866,6 +876,7 @@ def _resolve(cwd, require_config, repo, forge_lookup, full):
         "MODE": mode,
         "MERGE_MODE": merge_mode,
         "MERGE_METHOD": r.get("merge_method") or "squash",
+        "MERGE_ADMIN": merge_admin,
         "CI_KIND": ci_kind,
         "REQUIRED_CHECKS": ",".join(_enc_check(c.strip()) for c in
                                     r.get("required_checks", "").split(",") if c.strip()),

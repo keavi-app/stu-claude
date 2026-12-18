@@ -82,6 +82,11 @@ triage_extra:
 #   slug, remote, base, visibility (public|private|unset), mode (work|pr-only|park),
 #   merge_mode, merge_method (default squash), ci (aggregator|list|none), required_checks,
 #   tag_by, tag_format, version_rule, pin_files, human_checkpoints, issues_repo
+#   merge_admin: false              true|false; direct merge mode only. true makes the gate's
+#                                   merge pass --admin, bypassing the base branch's rules (e.g.
+#                                   a required approval the owner cannot give their own PR). It
+#                                   is the owner's standing authority to bypass; every gate row
+#                                   still has to pass first. Never used for auto-merge
 ---
 
 <!--

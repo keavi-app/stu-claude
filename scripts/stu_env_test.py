@@ -1146,6 +1146,42 @@ def test_owner_hold_key():
         check("owner_hold per repo", run(app, env_for(home, gh, **extra))[0], 3)
 
 
+def test_merge_admin_key():
+    """`merge_admin` is a row key: true|false, default false, only on a direct-merge row."""
+    with tempfile.TemporaryDirectory() as tmp:
+        home, repo, gh = setup(tmp)
+        cfgp = os.path.join(repo, ".claude", "stu.md")
+        env = env_for(home, gh)
+        write(cfgp, "---\nowner: o\n---\n")
+        check("MERGE_ADMIN default false", parse(run(repo, env)[1]).get("MERGE_ADMIN"), "false")
+        write(cfgp, "---\nowner: o\nmerge_admin: TRUE\n---\n")
+        check("MERGE_ADMIN true, case-folded", parse(run(repo, env)[1]).get("MERGE_ADMIN"), "true")
+        write(cfgp, "---\nowner: o\nmerge_admin:\n---\n")
+        check("MERGE_ADMIN blank is false", parse(run(repo, env)[1]).get("MERGE_ADMIN"), "false")
+        write(cfgp, "---\nowner: o\nmerge_admin: yes\n---\n")
+        rc, out, err = run(repo, env)
+        check("MERGE_ADMIN invalid", (rc, "merge_admin" in err), (3, True))
+        write(cfgp, "---\nowner: o\nmerge_admin: true\n---\n\n## merge-mode\nMode: label-handoff\n")
+        rc, out, err = run(repo, env)
+        check("MERGE_ADMIN flat non-direct", (rc, "merge_admin" in err, "label-handoff" in err),
+              (3, True, True))
+    with tempfile.TemporaryDirectory() as tmp:
+        home, app, lib, gh, extra, cfg = fam_setup(tmp, app_over={"merge_admin": "true"})
+        for repo_name, want in (("app", "true"), ("lib", "false")):
+            rc, out, err = run(app, env_for(home, gh, **extra), "--repo", repo_name)
+            check("MERGE_ADMIN per row %s" % repo_name,
+                  (rc, parse(out).get("MERGE_ADMIN")), (0, want))
+    for over in ({"merge_admin": "true"},
+                 {"merge_admin": "true", "merge_mode": "label-handoff"},
+                 {"merge_admin": "true", "merge_mode": "direct-push"},
+                 {"merge_admin": "true", "mode": "pr-only", "merge_mode": None}):
+        with tempfile.TemporaryDirectory() as tmp:
+            home, app, lib, gh, extra, cfg = fam_setup(tmp, lib_over=over)
+            rc, out, err = run(app, env_for(home, gh, **extra), "--repo", "lib")
+            check("merge_admin rejected %s" % over, (rc, "merge_admin" in err, "lib" in err),
+                  (3, True, True))
+
+
 for t in (test_review_round_one, test_flat_config_equivalence, test_flat_merge_mode, test_flat_frontmatter_row_keys,
           test_family_resolution, test_prefix_collision, test_two_claims,
           test_mandatory_and_structure, test_sibling_isolation, test_family_only_section_from_sibling, test_judgment_model_family_only, test_exit_codes,
@@ -1157,7 +1193,7 @@ for t in (test_review_round_one, test_flat_config_equivalence, test_flat_merge_m
           test_lookup_order, test_frontmatter_overrides, test_section_body,
           test_shell_safety, test_offline_origin_and_home_lookup,
           test_home_lookup_hash_slug_fallback, test_stu_config_missing,
-          test_bom_unclosed_and_exact_section, test_section_comments_and_triage_extra, test_merge_lock_key, test_fleet_max_lanes_key, test_owner_hold_key, test_quota_command_key, test_cleanup_keys, test_epic_keys, test_ledger_keys):
+          test_bom_unclosed_and_exact_section, test_section_comments_and_triage_extra, test_merge_lock_key, test_fleet_max_lanes_key, test_owner_hold_key, test_quota_command_key, test_cleanup_keys, test_epic_keys, test_ledger_keys, test_merge_admin_key):
     t()
 
 if FAILURES:

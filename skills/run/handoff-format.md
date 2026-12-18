@@ -60,6 +60,11 @@ a one-row family); without `after` no unit has a predecessor. `after` is `<id> (
 (`UNITS_CHANGED` / `UNITS_ADDED`) is appended here as a row, with the repo and, for a substituted
 child, the `after:` of its parent. The 3-column table is valid as it is.
 
+**The bare IDs above (`42`, `some-slug`) are for a one-row family only.** With two or more rows,
+qualify every ID by repo, `<repo>#<n>` or `<repo>:<slug>` (`app#42`, `lib:some-slug`), here, in
+`after`, and in every scoreboard field, even when the `repo` column is filled: `stu-run-check`
+rejects a bare ID there (`id-form: bare unit id '42' in a family of 2 repos`).
+
 The **ID column is the scoreboard's vocabulary** — every `CLOSED_IDS`, `REMAINING_IDS`,
 `PARKED_IDS`, `MERGED_IDS`, `READY_IDS`, `INTEGRATED_IDS`, and `INTEGRATING_IDS` value comes
 from here.

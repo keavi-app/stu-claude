@@ -352,6 +352,15 @@ def test_act_runs_the_verb():
           (["ARMED label", "OK"], 1))
     check("act needs --method", fleet("lock", "arm", "--sha", SHA, "--no-lock", *PR5)[0], 2)
     check("merge-at takes no label", fleet("lock", "merge-at", "--label", "x", *(ACT + TOK))[0], 2)
+    reset()
+    run, writes = gh_env("admin")
+    check("merge-at --admin passes it on", (run("stu-fleet", "lock", "merge-at", "--admin", "--no-lock",
+                                                 *ACT)[0], writes()[-1].endswith(" --admin")), (0, True))
+    reset()
+    run, writes = gh_env("no-admin")
+    run("stu-fleet", "lock", "merge-at", "--no-lock", *ACT)
+    check("merge-at without --admin adds none", "--admin" in writes()[-1], False)
+    check("arm takes no --admin", fleet("lock", "arm", "--label", "x", "--admin", *(ACT + TOK))[0], 2)
 
 
 def test_hold_waits_for_an_act_in_flight():

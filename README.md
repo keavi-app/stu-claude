@@ -121,7 +121,7 @@ A `PreToolUse` hook is the publish guard's tool-call half; see Publishing safely
 | `stu-ci-wait` | One background call, one line: waits for a PR's CI verdict instead of polling. |
 | `stu-approve` | `stu-approve <id> <sha>`: records the owner's approval of one commit for a before-push checkpoint. Human-only. |
 | `stu-fleet` | The merge hold and the merge lock, one file under the run home: `hold set|clear|status`, `lock take|release|status|arm|merge-at`; plus the fleet program, board, `spend`, `actuals`, `next`, and the settle loop (`board draft|settled`, `brief`, `answer`). Gates read it before they label or merge. |
-| `stu-forge` | Forge facts for the run kit (pull requests, labels, tags, checks) with a fail-closed output contract: result lines, then one `OK` or `ERROR <class> <detail>` line. |
+| `stu-forge` | Forge facts for the run kit (pull requests, labels, tags, checks) with a fail-closed output contract: result lines, then one `OK` or `ERROR <class> <detail>` line (so `visibility` prints `VISIBILITY public\|private`, then `OK`). |
 | `stu-pre-push` | The publish guard's git `pre-push` hook: `--install` writes it, `--check` prints `INSTALLED` or `MISSING`. |
 | `stu-run-check` | The supervisor's mechanical checks on one orchestrator return; `--approved` lists the approved awaiting units; `--supervisor-return` validates a supervised run's return block. |
 | `stu-verify` | Runs a repo's verification commands at one commit in the background; prints one `VERIFY: PASS\|FAIL\|PENDING` line. `--retry` re-runs a failed commit once. |
@@ -150,7 +150,10 @@ Each repo row has a `merge_mode`, and the merge gate acts on it:
 | `direct-push` | No PR: pushes the reviewed commit to the base branch. |
 
 A row with `mode: pr-only` means `report-only`. `merge_method` (default `squash`) says how a
-direct merge is made. A flat config may give the mode as a `Mode: <word>` line in its
+direct merge is made. `merge_admin: true` (direct rows only, default `false`) makes that merge
+pass `--admin`, bypassing the base branch's rules, for an owner whose base requires an approval
+they cannot give their own PR. It is the owner's standing authority; every gate row still has to
+pass first. A flat config may give the mode as a `Mode: <word>` line in its
 `merge-mode` section.
 
 ## Publishing safely

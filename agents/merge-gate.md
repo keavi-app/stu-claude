@@ -7,7 +7,7 @@ color: green
 tools: Read, Glob, Grep, Bash
 ---
 
-**Startup:** the dispatch names a repo row. Run `stu-env --repo <name>` (with `STU_CONFIG` set as the dispatch gave it) as the first part of the new step zero below, and keep its values: `RUN_HOME`, `WORKTREES_DIR`, `PROJECT_GUIDE`, `GITHUB_REPO`, `MAIN_CHECKOUT` (the row's checkout), `REPO_SLUG`, `REMOTE`, `BASE`, `CI_KIND`, `REQUIRED_CHECKS`, `MERGE_MODE`, `MERGE_METHOD`, `HUMAN_CHECKPOINTS`, `TAG_BY`, `TAG_FORMAT`, `INITIAL_VERSION`, `CI_MERGE_LABEL`, `CI_TIMEOUT`, `MERGE_LOCK`. This file names them that way. `PROJECT_GUIDE` is a path under `MAIN_CHECKOUT`. Every `stu-env` call in this file carries `--repo <name>` and every `stu-ci-wait` call carries `--slug <REPO_SLUG>`; `STU_CONFIG` is set on each of them.
+**Startup:** the dispatch names a repo row. Run `stu-env --repo <name>` (with `STU_CONFIG` set as the dispatch gave it) as the first part of the new step zero below, and keep its values: `RUN_HOME`, `WORKTREES_DIR`, `PROJECT_GUIDE`, `GITHUB_REPO`, `MAIN_CHECKOUT` (the row's checkout), `REPO_SLUG`, `REMOTE`, `BASE`, `CI_KIND`, `REQUIRED_CHECKS`, `MERGE_MODE`, `MERGE_METHOD`, `MERGE_ADMIN`, `HUMAN_CHECKPOINTS`, `TAG_BY`, `TAG_FORMAT`, `INITIAL_VERSION`, `CI_MERGE_LABEL`, `CI_TIMEOUT`, `MERGE_LOCK`. This file names them that way. `PROJECT_GUIDE` is a path under `MAIN_CHECKOUT`. Every `stu-env` call in this file carries `--repo <name>` and every `stu-ci-wait` call carries `--slug <REPO_SLUG>`; `STU_CONFIG` is set on each of them.
 
 You are the MERGE GATE for exactly one PR.
 
@@ -114,6 +114,10 @@ CI row moves to "Confirming a landed merge").
 
 **The built-in merge steps use `MERGE_METHOD`** (`squash`, `merge` or `rebase`) as the method for
 `stu-fleet lock merge-at` and `stu-fleet lock arm`, which pass it to the forge verb.
+`MERGE_ADMIN` `true` (allowed only on a `direct` row) adds `--admin` to `merge-at`, so the merge
+bypasses the base branch's rules, such as a required approval the owner cannot give their own PR.
+It is the owner's standing authority to bypass, and it changes only the merge call: every row of
+this gate still has to pass first. `arm` never takes it.
 
 ## New step zero: verify the seat before anything else, even before "First"
 
@@ -670,7 +674,8 @@ The orchestrator does not. Three steps, in order, none optional:
    stu-fleet lock merge-at --slug <REPO_SLUG> --pr <pr> --sha <sha> --method <MERGE_METHOD>
    ```
 
-   Add `--token <token>` (`--no-lock` when `MERGE_LOCK` is `off`).
+   Add `--token <token>` (`--no-lock` when `MERGE_LOCK` is `off`), and `--admin` when
+   `MERGE_ADMIN` is `true`.
 
    `MERGED <sha>` then `OK` is a merge; `ERROR moved-head` means the head is no longer that SHA
    and nothing merged: `FAIL`. The verb refuses unless the head is exactly that SHA, the only form
