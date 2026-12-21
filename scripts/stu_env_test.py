@@ -119,6 +119,49 @@ def test_defaults_from_main_checkout():
         check("json PROJECT", json.loads(out)["PROJECT"], "octo-alpha")
 
 
+def test_flat_config_belongs_to_its_own_checkout():
+    """A one-repo config at <checkout>/.claude/stu.md describes that checkout, whichever
+    directory the command runs from. It used to take the repo from the cwd, so naming another
+    repo's config (STU_CONFIG or --config) resolved the wrong repo under the right config."""
+    with tempfile.TemporaryDirectory() as tmp:
+        home, alpha, gh = setup(tmp, gh=None)
+        beta = make_repo(os.path.join(tmp, "p"), "beta")
+        sh(alpha, "git", "remote", "add", "origin", "https://github.com/octo/alpha.git")
+        sh(beta, "git", "remote", "add", "origin", "https://github.com/octo/beta.git")
+        cfg = os.path.join(alpha, ".claude", "stu.md")
+        write(cfg, "---\nowner: o\n---\n\n## notes\nalpha notes\n")
+        env = env_for(home, gh)
+        for where, cwd in (("another repo", beta), ("outside any repo", tmp)):
+            for how, e, args in (("STU_CONFIG", env_for(home, gh, STU_CONFIG=cfg), ()),
+                                 ("--config", env, ("--config", cfg))):
+                rc, out, err = run(cwd, e, *args)
+                v = parse(out)
+                check("from %s via %s: the config's own checkout" % (where, how), (
+                    rc, v.get("MAIN_CHECKOUT"), v.get("REPO_ROOT"), v.get("REPO_SLUG"), v.get("PROJECT")),
+                    (0, alpha, alpha, "octo/alpha", "octo-alpha"))
+                rc, out, err = run(cwd, e, "--repo", "octo-alpha", *args)
+                check("from %s via %s: --repo names it" % (where, how), (rc, parse(out).get("REPO_NAME")),
+                      (0, "octo-alpha"))
+        rc, out, err = run(beta, env, "section", "notes", "--config", cfg)
+        check("a section comes from the named config", (rc, out), (0, "alpha notes\n"))
+        # a worktree's copy of the config still names the main checkout
+        wt = os.path.join(tmp, "alpha-wt")
+        sh(alpha, "git", "worktree", "add", "-q", "--detach", wt)
+        wt = rp(wt)
+        write(os.path.join(wt, ".claude", "stu.md"), "---\nowner: o\n---\n")
+        v = parse(run(beta, env, "--config", os.path.join(wt, ".claude", "stu.md"))[1])
+        check("a worktree's copy resolves to the main checkout", v.get("MAIN_CHECKOUT"), alpha)
+        # run inside the config's own worktree, REPO_ROOT stays that worktree
+        v = parse(run(wt, env, "--config", cfg)[1])
+        check("inside its own worktree, REPO_ROOT is the worktree", (v.get("MAIN_CHECKOUT"), v.get("REPO_ROOT")),
+              (alpha, wt))
+        # a config outside any checkout still takes the cwd's repo, as before
+        loose = os.path.join(tmp, "loose", "stu.md")
+        write(loose, "---\nowner: o\n---\n")
+        v = parse(run(beta, env, "--config", loose)[1])
+        check("a config in no checkout keeps the cwd's repo", v.get("MAIN_CHECKOUT"), beta)
+
+
 def test_resolves_main_checkout_from_worktree():
     with tempfile.TemporaryDirectory() as tmp:
         home, repo, gh = setup(tmp)
@@ -1201,7 +1244,7 @@ for t in (test_review_round_one, test_flat_config_equivalence, test_flat_merge_m
           test_mandatory_and_structure, test_sibling_isolation, test_family_only_section_from_sibling, test_judgment_model_family_only, test_exit_codes,
           test_base_resolution, test_remotes_and_host, test_sections_records_commands, test_fill,
           test_in_process_api, test_config_path_exported,
-          test_defaults_from_main_checkout, test_resolves_main_checkout_from_worktree,
+          test_defaults_from_main_checkout, test_flat_config_belongs_to_its_own_checkout, test_resolves_main_checkout_from_worktree,
           test_no_github_remote, test_same_dirname_distinct_slugs,
           test_missing_config_exits_2, test_defaults_flag_needs_no_config,
           test_lookup_order, test_frontmatter_overrides, test_section_body,

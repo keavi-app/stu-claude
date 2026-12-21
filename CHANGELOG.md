@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.39
+
+- A one-repo config at `<checkout>/.claude/stu.md` now always describes that checkout. Naming it
+  with `STU_CONFIG` or `--config` from another repo's directory used to resolve the other repo
+  (its checkout, slug and project name) under this config with no error, so `--repo <its name>`
+  was refused and a merge gate dispatched from another project's session could not start. It
+  also works from outside any git repository now. Discovery with no config named is unchanged,
+  as is a config kept outside any checkout (`~/.stu/<project>/stu.md`), which still takes the
+  current repo.
+
 ## 0.2.38
 
 - `stu-fleet program new` in a config with two or more repo rows now writes the unit as
