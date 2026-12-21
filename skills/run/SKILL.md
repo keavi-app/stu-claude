@@ -172,7 +172,7 @@ before anything is dispatched: a unit whose `after:` names a predecessor in anot
    design-rationale.md, "Resume never reconstructs the scoreboard".
 3. Dispatch the premise check: you do not hold the inherited claim (the `PREMISE:` line of a
    handoff you may not open), so dispatch `stu:verifier` with the handoff path to read it itself.
-4. **Approvals first.** Before the tests below, run `STU_CONFIG=<CONFIG_PATH> stu-run-check
+4. **Approvals first.** Before the tests below, run `stu-run-check --config <CONFIG_PATH>
    --objective <objective path> --approved`, from the home row's checkout. It prints `<id> APPROVED
    <sha>` for each `Awaiting approval:` entry whose id and exact sha the owner approved
    (`stu-approve`), then a terminal `OK` or `BLOCKED`. A terminal `BLOCKED`, and exit 3 or output
@@ -606,7 +606,7 @@ orchestrator's return message verbatim, with your file-writing tool, to
 checkout:
 
 ```
-STU_CONFIG=<CONFIG_PATH> stu-run-check --objective <objective path> --return <that file>
+stu-run-check --config <CONFIG_PATH> --objective <objective path> --return <that file>
 ```
 
 It prints one status line per affected ID and a terminal `OK` or `BLOCKED` line.

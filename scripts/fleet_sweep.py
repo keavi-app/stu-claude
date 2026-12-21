@@ -21,6 +21,8 @@ What it does, in one pass:
        - no process has its working directory inside it, it is not `git worktree lock`ed, and it
          has no submodules.
      Removal is `git worktree remove` without --force. Never `prune`, never a branch deletion.
+     Just before it, the worktree's own files and directories get `u+w` (read-only files, such as
+     a Go module cache, otherwise fail it with "Permission denied"); that refusal gets one retry.
   2. Counts stuck PRs (open, not draft, no activity for 24 hours), the ledger inbox, and the
      worktrees it has kept for over 7 days.
   3. Below the program's disk floor, runs the project's cleanup command (once per 30 minutes).
@@ -38,6 +40,7 @@ import json
 import os
 import re
 import signal
+import stat
 import subprocess
 import time
 
@@ -476,10 +479,48 @@ class Ctx:
         return self._cwds
 
 
+def make_writable(root):
+    """`chmod -R u+w root`: add owner write to `root` and every file and directory under it. A
+    symlink is never followed or changed (nor a `root` that is one), and a file with more than one
+    hard link is left alone, since its other names may lie outside the tree. Best effort: an
+    entry it cannot change is left for the retried removal to report."""
+    def fix(p):
+        try:
+            st = os.lstat(p)
+            if stat.S_ISLNK(st.st_mode) or st.st_mode & stat.S_IWUSR:
+                return
+            if not stat.S_ISDIR(st.st_mode) and st.st_nlink > 1:
+                return
+            os.chmod(p, stat.S_IMODE(st.st_mode) | stat.S_IWUSR)
+        except OSError:
+            pass
+    if os.path.islink(root):
+        return
+    fix(root)
+    for d, dirs, files in os.walk(root, followlinks=False):
+        for name in dirs + files:
+            fix(os.path.join(d, name))
+
+
+def remove_worktree(run_git, wt):
+    """Make `wt` writable, then run `run_git(wt)` (a `git worktree remove` of `wt`, -> (rc, out,
+    err)), and retry once, writable again, when git says "Permission denied". The chmod comes
+    first because git unregisters the worktree before it deletes the files: after a failed
+    removal the tree is no longer a worktree, so no retry could remove it. Only `wt` itself is
+    changed; a read-only file inside (a Go module cache, for one) otherwise fails every cleanup."""
+    if os.path.isdir(wt):
+        make_writable(wt)
+    rc, out, err = run_git(wt)
+    if rc != 0 and "permission denied" in ((err or "") + (out or "")).lower() and os.path.isdir(wt):
+        make_writable(wt)
+        rc, out, err = run_git(wt)
+    return rc, out, err
+
+
 def remove(wt, gd):
     """`git worktree remove`, never forced. -> (ok, message)."""
     common = os.path.dirname(os.path.dirname(gd))
-    rc, out, err = git(["--git-dir", common, "worktree", "remove", wt])
+    rc, out, err = remove_worktree(lambda p: git(["--git-dir", common, "worktree", "remove", p]), wt)
     return rc == 0, (err or out).strip()[:200]
 
 

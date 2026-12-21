@@ -239,4 +239,16 @@ drift=$(python3 tests/dispatch_lines_lint.py 2>&1); rc=$?
 [ "$rc" -eq 0 ] || drift="${drift}${drift:+
 }dispatch_lines_lint.py exited $rc"
 check_set "the fleet skill's dispatch lines match each seat's agent file" "$drift"
+# Commands agents run are one plain statement: permission hooks commonly refuse an env prefix and
+# command substitution, and two fleets lost about 1,000 turns to the refusals (rationale,
+# "Agent commands are single statements").
+none "no VAR=value prefix on a stu-*, git or make command in skills or agents (use a flag)" \
+  '(^|`|[[:space:]])[A-Z][A-Z0-9_]*=[^[:space:]`]*[[:space:]]+(stu-[a-z]+|git|make)([[:space:]]|`|$)' skills agents
+none "no NAME=\$(...) capture in skills or agents" '[A-Z][A-Z0-9_]*=\$\(' skills agents
+none "no cd <dir> && in skills or agents (use git -C, make -C)" '(^|`|[[:space:]])cd [^`]*&&' skills agents
+shellrule=""
+for f in agents/*.md; do
+  grep -qF 'one plain statement per call' "$f" || shellrule="$shellrule$f: no single-statement Shell line"$'\n'
+done
+check_set "every seat agent says to prefer single-statement commands" "$shellrule"
 exit $((fails > 0))

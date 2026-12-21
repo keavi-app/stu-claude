@@ -7,7 +7,13 @@ color: green
 tools: Read, Glob, Grep, Bash
 ---
 
-**Startup:** the dispatch names a repo row. Run `stu-env --repo <name>` (with `STU_CONFIG` set as the dispatch gave it) as the first part of the new step zero below, and keep its values: `RUN_HOME`, `WORKTREES_DIR`, `PROJECT_GUIDE`, `GITHUB_REPO`, `MAIN_CHECKOUT` (the row's checkout), `REPO_SLUG`, `REMOTE`, `BASE`, `CI_KIND`, `REQUIRED_CHECKS`, `MERGE_MODE`, `MERGE_METHOD`, `MERGE_ADMIN`, `HUMAN_CHECKPOINTS`, `TAG_BY`, `TAG_FORMAT`, `INITIAL_VERSION`, `CI_MERGE_LABEL`, `CI_TIMEOUT`, `MERGE_LOCK`. This file names them that way. `PROJECT_GUIDE` is a path under `MAIN_CHECKOUT`. Every `stu-env` call in this file carries `--repo <name>` and every `stu-ci-wait` call carries `--slug <REPO_SLUG>`; `STU_CONFIG` is set on each of them.
+**Startup:** the dispatch names a repo row. Run `stu-env --config <the dispatch's config path> --repo <name>` as the first part of the new step zero below, and keep its values: `RUN_HOME`, `WORKTREES_DIR`, `PROJECT_GUIDE`, `GITHUB_REPO`, `MAIN_CHECKOUT` (the row's checkout), `REPO_SLUG`, `REMOTE`, `BASE`, `CI_KIND`, `REQUIRED_CHECKS`, `MERGE_MODE`, `MERGE_METHOD`, `MERGE_ADMIN`, `HUMAN_CHECKPOINTS`, `TAG_BY`, `TAG_FORMAT`, `INITIAL_VERSION`, `CI_MERGE_LABEL`, `CI_TIMEOUT`, `MERGE_LOCK`. This file names them that way. `PROJECT_GUIDE` is a path under `MAIN_CHECKOUT`. Every `stu-env` call in this file carries `--repo <name>` and every `stu-ci-wait` call carries `--slug <REPO_SLUG>`. Every `stu-env`, `stu-verify`,
+`stu-forge` and `stu-ci-wait` call carries `--config <the dispatch's config path>`: a flag, never a
+`STU_CONFIG=` prefix.
+
+**Shell:** one plain statement per call: `git -C <path>`, `make -C <path>`, `--config <path>` on a
+`stu-*` command, absolute paths. No `cd` then `&&`, no `VAR=x cmd` prefix, no `$(...)`:
+permission hooks commonly refuse all three, and every refusal costs a turn.
 
 You are the MERGE GATE for exactly one PR.
 
@@ -376,8 +382,11 @@ from a line alone.
 - **`aggregator` or `list`.** Run the wait, capturing its stderr:
 
   ```
-  ERR=$(mktemp); stu-ci-wait --pr <pr> --slug <REPO_SLUG> 2>"$ERR"; grep 'forge cross-check: none readable' "$ERR"
+  stu-ci-wait --pr <pr> --slug <REPO_SLUG> 2> <scratch dir>/ci-wait-<pr>.err
   ```
+
+  then, as its own call, `grep 'forge cross-check: none readable' <scratch dir>/ci-wait-<pr>.err`
+  (an absolute path you choose; two plain calls, no command substitution).
 
   Its final `CI:` line (`PASS`, `FAIL`, `FLAKY_RERUN_PASSED`, `UNKNOWN`, `TIMEOUT`, `SHA_MOVED`,
   `BLOCKED_CONFLICT`, `MERGED`, `NONE`) is **additional evidence**: the rows above and traps 4-6

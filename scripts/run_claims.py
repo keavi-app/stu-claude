@@ -21,6 +21,8 @@ Exit codes: 0 ok; 1 conflict (claim and hold: another run has a live claim or an
 on the unit); 2 error (usage, bad field or duration, unresolvable RUN_HOME). Malformed
 lines in the file are skipped.
 
+Every subcommand takes --config PATH: use that stu config, as STU_CONFIG=PATH does.
+
 Subcommands:
   claim UNIT RUN [SESSION]   exit 1 and print the holder's run slug if another run
                              holds UNIT live or holds it with a hold; otherwise
@@ -260,6 +262,12 @@ COMMANDS = {"claim": cmd_claim, "hold": cmd_hold, "release": cmd_release, "list"
 
 
 def main(argv):
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import stu_env
+    try:
+        argv = stu_env.take_config_flag(argv)
+    except stu_env.UsageError as e:
+        die(str(e))
     if not argv or argv[0] not in COMMANDS:
         die(__doc__)
     stale_threshold()  # a bad RUN_CLAIM_STALE_HOURS is an error for every command

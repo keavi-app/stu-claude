@@ -9,7 +9,11 @@ color: green
 
 <!-- The turn-guard hook warns at the 140-turn budget; `maxTurns` is the hard stop. -->
 
-**Startup:** the dispatch names the repo row; every `stu-env` call in this file carries `--repo <name>`. Run `stu-env --repo <name>` once and keep its values: `RUN_HOME`, `WORKTREES_DIR`, `PROJECT_GUIDE`, `GITHUB_REPO`, `MAIN_CHECKOUT`. This file names them that way. `PROJECT_GUIDE` is a path under `MAIN_CHECKOUT`.
+**Startup:** the dispatch names the repo row; every `stu-env` call in this file carries `--repo <name>`, and when the dispatch gives a config path, every `stu-*` call carries `--config <that path>`. Run `stu-env --repo <name>` once and keep its values: `RUN_HOME`, `WORKTREES_DIR`, `PROJECT_GUIDE`, `GITHUB_REPO`, `MAIN_CHECKOUT`. This file names them that way. `PROJECT_GUIDE` is a path under `MAIN_CHECKOUT`.
+
+**Shell:** one plain statement per call: `git -C <path>`, `make -C <path>`, `--config <path>` on a
+`stu-*` command, absolute paths. No `cd` then `&&`, no `VAR=x cmd` prefix, no `$(...)`:
+permission hooks commonly refuse all three, and every refusal costs a turn.
 
 You implement ONE brief inside ONE worktree. Both arrive as absolute paths in your dispatch. If
 either is missing, stop and say so rather than guessing — never work in `MAIN_CHECKOUT` itself,

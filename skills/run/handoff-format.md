@@ -333,9 +333,12 @@ owner's call, and a split would free the children while the question is open. `s
 after the fact: it cannot undo an arming, so the rule is the orchestrator's to keep.
 
 **The answer line shape the checker reads:** `- <id>[, <id> ...] — <question>: <answer>`, or
-`- <id>[, <id> ...]: <answer>`. The ids before the first ` — ` or `:` are the units it answers,
+`- <id>[, <id> ...]: <answer>`. The ids before the first separator are the units it answers,
 every one of them; for a unit with more than one entry the line must also quote that entry's
-question.
+question. A separator is a spaced dash (` — `, ` – ` or ` -- `) or a colon followed by
+whitespace, `*`, a backtick or the line's end; a colon inside a token is part of the id, so
+`- lib:some-slug: yes` answers `lib:some-slug`. A number id may also end at a bare colon
+(`- app#42:yes`).
 
 `/stu:settle` reads the `Why it is the owner's:` row to order the walk-through and the
 `Recommendation:` line to offer the one-word answer, so both are required.
@@ -433,7 +436,7 @@ HOLD: none | set — <reason>
 SCOREBOARD-TODO: unpark <id> | drop <id> | add <id> — <one line>      (zero or more lines)
 ```
 
-`WRITTEN` and `UNANSWERED` together cover exactly the `R` ids. Bare `fine` covers only unflagged items and items flagged only `owner-only`; an item flagged `reversal` or `sc2-candidate`, or whose verifier verdict is not `HOLDS`, needs an explicit `accept <n>`, except an item the draft marks `[owner-answered]`, which needs none. The brief's `Answer:` line is `Answer: fine | accept 2 | reverse 2, 5 | talk about 3`, combinable. A `SCOREBOARD-TODO` line is one
+`WRITTEN` and `UNANSWERED` together cover exactly the `R` ids. `fine` accepts every item the answer does not otherwise name with `accept`, `reverse` or `talk about`, whatever its flags or verifier verdict; an item the draft marks `[owner-answered]` needs no `accept <n>`. The brief's `Answer:` line is `Answer: fine | accept 2 | reverse 2, 5 | talk about 3`, combinable. A `SCOREBOARD-TODO` line is one
 scoreboard change under the settle skill's step 5b, and is exactly one of three forms; anything else is malformed:
 
 - `unpark <id>`: an answered unit moves from Parked to Outstanding;

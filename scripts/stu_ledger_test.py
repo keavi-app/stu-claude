@@ -318,6 +318,14 @@ def test_config_resolution():
                 "visibility: private\nmode: work\nmerge_mode: direct\nci: none\n" % rh)
         open(cfg, "w").write(base + "---\n")
         check("default backend is files", run("backend")[1], "files")
+        other = os.path.join(tmp, "other-stu.md")
+        open(other, "w").write(base + "ledger_backend: kata\n---\n")
+        p = subprocess.run([sys.executable, LEDGER, "backend", "--config", other], capture_output=True,
+                           text=True, cwd=repo, env={k: v for k, v in e.env.items() if k != "STU_CONFIG"})
+        check("--config names the config with no STU_CONFIG prefix", (p.returncode, p.stdout.strip()), (0, "kata"))
+        p = subprocess.run([sys.executable, LEDGER, "backend", "--config", other], capture_output=True,
+                           text=True, cwd=repo, env=dict(e.env, STU_CONFIG=cfg))
+        check("--config beats STU_CONFIG", p.stdout.strip(), "kata")
         rc, out, _ = run("add", "--title", "From config", stdin="body")
         check("files add lands in RUN_HOME/ledger-inbox",
               (rc, out.startswith("LEDGER: " + os.path.join(rh, "ledger-inbox"))), (0, True))

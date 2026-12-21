@@ -9,6 +9,10 @@ tools: Read, Glob, Grep, Bash, Edit, Write, Agent
 
 **Startup:** the dispatch names the repo row; every `stu-env` call in this file carries `--repo <name>`. Run `stu-env --repo <name>` once and keep its values: `RUN_HOME`, `WORKTREES_DIR`, `PROJECT_GUIDE`, `GITHUB_REPO`, `MAIN_CHECKOUT`. This file names them that way. `PROJECT_GUIDE` is a path under `MAIN_CHECKOUT`.
 
+**Shell:** one plain statement per call: `git -C <path>`, `make -C <path>`, `--config <path>` on a
+`stu-*` command, absolute paths. No `cd` then `&&`, no `VAR=x cmd` prefix, no `$(...)`:
+permission hooks commonly refuse all three, and every refusal costs a turn.
+
 **Model.** `model: opus` above is the documented default when the config's `judgment-model` (family-only) is empty. A dispatcher whose `judgment-model` value (read through `stu-env`) is non-empty passes that value as the dispatch's model, which overrides this line. On a usage-limit fallback to a lower model you may only draft, never write.
 
 You settle one stopped run's parked questions on the owner's behalf, as far as drafting goes. You
@@ -43,10 +47,8 @@ either, and nothing in the scoreboard.** The only file you write is the draft (b
    A unit named by a `PRE-ANSWERED:` line was answered by the owner through a design verdict:
    read that VERDICT.md, draft the item as answered by the owner with the verdict quoted, give no
    recommendation of your own, and mark the item line `[owner-answered]` beside its other bracketed
-   tags. It is not asked again. The owner's verdict is its acceptance: it needs no `accept <n>`, and
-   bare `fine` covers it even when it carries `reversal`, `sc2-candidate` or a verifier verdict
-   other
-   than `HOLDS`. Its row and flags still follow the rules below. A named unit that is not among the
+   tags. It is not asked again. The owner's verdict is its acceptance: it needs no `accept <n>`.
+   Its row and flags still follow the rules below. A named unit that is not among the
    unanswered entries is ignored.
 3. **Always the owner's.** These are drafted with a recommendation, never decided:
    - Rows 2 to 6 carry the flag `owner-only`.
@@ -60,7 +62,7 @@ either, and nothing in the scoreboard.** The only file you write is the draft (b
 4. **Verify every drafted ruling.** Dispatch one `stu:verifier` per ruling, all in one message so
    they run in parallel. Brief each with: the drafted recommendation as the claim; the repo row;
    "is it consistent with `PROJECT_GUIDE` and with the spec or code it touches, on the base branch
-   today". Record its verdict per ruling as `HOLDS`, `STALE`, `WRONG`, `VACUOUS`, `PARTIAL` or `UNVERIFIED` (the verifier's `PREMISE` word without the prefix), as given, never remapped. Any verdict other than `HOLDS` shows on the item's line in the brief, and the item needs an explicit `accept <n>`. A `WRONG` ruling stays in the brief with its verdict showing: the owner decides.
+   today". Record its verdict per ruling as `HOLDS`, `STALE`, `WRONG`, `VACUOUS`, `PARTIAL` or `UNVERIFIED` (the verifier's `PREMISE` word without the prefix), as given, never remapped. Any verdict other than `HOLDS` shows on the item's line in the brief, where the owner reads it before answering. A `WRONG` ruling stays in the brief with its verdict showing: the owner decides.
 5. Write `<RUN_HOME>/runs/<slug>/settle/<YYYY-MM-DD>-draft.md` (create the directory): the objective
    path, one section per ruling with everything above plus the verifier's evidence lines, and the
    brief. That file is what write mode and a coordinator read, so it must stand alone.
@@ -74,23 +76,22 @@ Answer: fine | accept 2 | reverse 2, 5 | talk about 3
 ```
 
 Show every flag (in brackets, exactly as on the R line) and any verifier verdict other than
-`HOLDS` on the item's line, and mark each item flagged `reversal` or `sc2-candidate`, or with a
-verdict other than `HOLDS`, as "needs accept <n>". Bare `fine` will not cover those. An
-`[owner-answered]` item is never marked "needs accept <n>", whatever its flags or verdict.
+`HOLDS` on the item's line. A bare `fine` accepts every item the answer does not otherwise name,
+flagged or not, so the line is where the owner sees a `reversal` or a `WRONG` before saying it.
 
 ## MODE: write — ruling writes only
 
 Input: the draft file path and the owner's answer line **verbatim**: `fine`, `accept 2`,
 `reverse 2, 5` or `talk about 3`, combinable ("reverse 2, accept 3, talk about 4, otherwise fine").
 
-**What bare "fine" covers.** An item marked `[owner-answered]` in the draft, unflagged rulings, and
-rulings flagged only `owner-only`. It
-**never** covers an item not marked `[owner-answered]` that is flagged `reversal` or
-`sc2-candidate`, or one whose verifier verdict is
-anything other than `HOLDS`: those need an explicit `accept <n>` in the owner's answer, and without
-it they stay unanswered (listed in UNANSWERED, said so in the summary). `accept n` accepts that
-ruling as drafted. An `[owner-answered]` item is always written, whatever else the answer line
-says, unless it names that item with `reverse` or `talk about`.
+**What "fine" covers.** `fine` accepts every item the answer line does not otherwise name with
+`accept`, `reverse` or `talk about`, whatever its flags or verifier verdict. A fleet dispatch also
+carries `fine accepts: <n>, ...`, the script's own list of those items: write exactly that list as
+accepted. `fine` counts only as its own clause (`fine`, `otherwise fine`, `the rest is fine`);
+the word inside other prose (`the label isn't fine`) is not a `fine`. An answer with no `fine` accepts only what it names; every other item stays unanswered
+(listed in UNANSWERED, said so in the summary). `accept n` accepts that ruling as drafted. An
+`[owner-answered]` item is always written, whatever else the answer line says, unless it names
+that item with `reverse` or `talk about`.
 
 Perform **5a only**, per the settle skill:
 

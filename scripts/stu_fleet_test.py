@@ -67,12 +67,12 @@ def reset():
             os.remove(p)
 
 
-def fleet(*args, now=T0, extra=None):
+def fleet(*args, now=T0, extra=None, cwd=None):
     env = dict(os.environ)
     env.update({"STU_FLEET_FILE": STATE, "STU_FLEET_FORGE": STUB, "STU_FLEET_NOW": str(now),
                 "STU_FLEET_NO_SWEEP": "1"})  # `report` starts no sweep unless a test asks
     env.update(extra or {})
-    p = subprocess.run([BIN] + list(args), capture_output=True, text=True, env=env)
+    p = subprocess.run([BIN] + list(args), capture_output=True, text=True, env=env, cwd=cwd)
     return p.returncode, p.stdout.splitlines(), p.stderr
 
 
@@ -1905,14 +1905,15 @@ def test_brief_and_answer():
     check("single run, no prefix", (rc, out), (0, ["answer alpha | draft: /runs/demo/settle/draft.md | line: accept 2"]))
     check("single run with prefix and extra words", pfleet("answer", PROG, "--line", "alpha: reverse 2 because the label is wrong")[1],
           ["answer alpha | draft: /runs/demo/settle/draft.md | line: reverse 2 because the label is wrong"])
-    check("fine passes", pfleet("answer", PROG, "--line", "fine")[1][0].endswith("line: fine"), True)
+    check("fine passes and names the one item it accepts", pfleet("answer", PROG, "--line", "fine")[1][0].endswith(
+        "line: fine | fine accepts: 2"), True)
     # the write dispatch's model is read fresh at answer time, so a Fable cap reached since the brief applies
     saved = open(PROG).read()
     first, rest = saved.split("\n", 1)
     write(PROG, first + "\nFable cap: 100%\nModels: supervisor sonnet; judgment fable; fallback sonnet\n" + rest)
     quota(40, fable=100)
     check("an answer line carries the fresh judgment model", lfleet("answer", PROG, "--line", "fine")[1][0],
-          "answer alpha | draft: /runs/demo/settle/draft.md | line: fine | model: sonnet")
+          "answer alpha | draft: /runs/demo/settle/draft.md | line: fine | fine accepts: 2 | model: sonnet")
     write(PROG, saved)
     for name, line, needle in (("number 0", "accept 0", "outside the draft's 1..3"),
                                ("number past RULINGS", "reverse 2, 4", "reverse 4 is outside"),
@@ -1931,7 +1932,39 @@ def test_brief_and_answer():
           (0, "Run alpha: 3 rulings drafted", "Answer per run, one per line or separated by ';': <slug>: <answer>", 2))
     rc, out, err = pfleet("answer", PROG, "--line", "beta: reverse 1\nalpha: fine; ")
     check("several runs answered in Runs order", (rc, out), (0, [
-        "answer alpha | draft: /runs/a/draft.md | line: fine", "answer beta | draft: /runs/b/draft.md | line: reverse 1"]))
+        "answer alpha | draft: /runs/a/draft.md | line: fine | fine accepts: 1, 2, 3",
+        "answer beta | draft: /runs/b/draft.md | line: reverse 1"]))
+    # a semicolon in prose stays in that run's answer; only `; <slug>:` starts the next run's
+    rc, out, err = pfleet("answer", PROG, "--line",
+                          "alpha: reverse 2; the label confuses people; keep it short; beta: accept 1")
+    check("a semicolon in prose is kept", (rc, out), (0, [
+        "answer alpha | draft: /runs/a/draft.md | line: reverse 2; the label confuses people; keep it short",
+        "answer beta | draft: /runs/b/draft.md | line: accept 1"]))
+    rc, out, err = pfleet("answer", PROG, "--line", "alpha: reverse 2; note: it is risky\nbeta: talk about 2")
+    check("a prose `word:` after a semicolon is prose", (rc, out[0]), (
+        0, "answer alpha | draft: /runs/a/draft.md | line: reverse 2; note: it is risky"))
+    rc, out, err = pfleet("answer", PROG, "--line", "alpha: fine; bta-2: accept 1")
+    check("a mistyped run prefix after a semicolon is refused, not read as prose", (
+        rc, any("'bta-2' after a ';' looks like a run prefix" in x for x in out)), (1, True))
+    # fine accepts every item the line does not otherwise name
+    rc, out, err = pfleet("answer", PROG, "--line", "alpha: reverse 2, talk about 3, otherwise fine")
+    check("fine accepts only the items not otherwise named", (rc, out[0]), (
+        0, "answer alpha | draft: /runs/a/draft.md | line: reverse 2, talk about 3, otherwise fine | fine accepts: 1"))
+    rc, out, err = pfleet("answer", PROG, "--line", "alpha: accept 1, 2, 3, fine")
+    check("a fine with every item named accepts nothing more", (rc, out[0]), (
+        0, "answer alpha | draft: /runs/a/draft.md | line: accept 1, 2, 3, fine"))
+    for line in ("alpha: that is not fine", "alpha: the label isn't fine, reverse 2",
+                 "alpha: accept 2, the label is fine for now", "alpha: reverse 2 (fine by me otherwise)",
+                 "alpha: not really fine"):
+        rc, out, err = pfleet("answer", PROG, "--line", line)
+        check("a fine inside other words is refused: %s" % line, (rc, any("uses 'fine' inside other words" in x for x in out)),
+              (1, True))
+    fc = stu_fleet.fine_covers
+    check("fine_covers skips written items", fc("fine", 4, [2]), [1, 3, 4])
+    check("fine_covers needs the word", fc("refined 2", 3, []), [])
+    for text in ("fine", "Fine.", "reverse 2, otherwise fine", "talk about 3; the rest is fine",
+                 "accept 1 | fine", "reverse 2. Everything else is fine", "all fine", "reverse 2 and the rest fine"):
+        check("a fine clause: %s" % text, bool(fc(text, 3, [])), True)
     rc, out, err = pfleet("answer", PROG, "--line", "alpha: accept 2")
     check("an unanswered run is reported", (rc, out), (0, ["answer alpha | draft: /runs/a/draft.md | line: accept 2", "unanswered beta"]))
     check("beta has 2 rulings", pfleet("answer", PROG, "--line", "alpha: fine; beta: accept 3")[1][:1],
@@ -3052,6 +3085,18 @@ def test_check_verdicts():
     rc, row = run_verdict("PREMISE HOLDS\n")
     check("HOLDS queues", (rc, "state: queued" in row, "stop: none" in row), (0, True, True))
     rc, row = run_verdict("PREMISE STALE \u2014 fixed in abc | with a pipe\n")
+    o = rulings_objective("cv")
+    cprogram([("issue-6", o, "none", 6)])
+    _rc, _out, nonces = start_check("issue-6")
+    vf = verdict_file("PREMISE STALE \u2014 fixed in abc\n")
+    rc6, out6, _err = pfleet("board", "checked", PROG, "--run", "issue-6", "--nonce", nonces[0], "--return", vf)
+    check("STALE prints the issue to comment on and the evidence file", (rc6, out6[-1]),
+          (0, "comment: issue #6 | evidence: %s" % os.path.abspath(vf)))
+    cprogram([("issue-7", o, "none", 7)])
+    _rc, _out, nonces = start_check("issue-7")
+    rc7, out7, _err = pfleet("board", "checked", PROG, "--run", "issue-7", "--nonce", nonces[0],
+                             "--return", verdict_file("PREMISE HOLDS\n"))
+    check("HOLDS prints no comment line", any(x.startswith("comment:") for x in out7), False)
     check("STALE is done and not started, the pipe replaced", (rc, "state: done" in row, row.endswith(
         "stop: check: STALE fixed in abc / with a pipe")), (0, True, True))
     rc, row = run_verdict("PREMISE WRONG\nthe code differs\nload-bearing because: the handler is not there\n")
@@ -3351,6 +3396,48 @@ echo OK
     check("a failed call leaves an existing empty run dir", (rc, os.path.isdir(keepdir)), (1, True))
 
 
+def test_program_new_family_ids():
+    """In a config whose repos table has two rows, the objective `program new` writes names its
+    unit `<home row>#<n>`: run_check refuses a bare id there (id-form) and stops the run."""
+    stub = os.path.join(PDIR, "issue-forge-fam.sh")
+    write(stub, "#!/bin/sh\necho STATE open; echo PULL no; echo TITLE Issue $5; echo OK\n")
+    os.chmod(stub, 0o755)
+    root = os.path.join(PDIR, "family")
+    shutil.rmtree(root, ignore_errors=True)
+    repos = {}
+    for name in ("app", "lib"):
+        repos[name] = os.path.join(root, name)
+        os.makedirs(repos[name])
+        subprocess.run(["git", "init", "-q", repos[name]], check=True)
+    home = os.path.join(root, "home")
+
+    def conf(names):
+        body = "\n".join("### %s\npath: %s\nslug: acme/%s\nremote: origin\nbase: main\nvisibility: private\n"
+                         "mode: work\nmerge_mode: direct\nci: none\n" % (n, repos[n], n) for n in names)
+        body += "\n## verification-commands\n```\nmake test\n```\n"
+        body += "".join("\n## verification-commands @%s\n```\n./check\n```\n" % n for n in names[1:])
+        return write(os.path.join(root, "stu-%d.md" % len(names)),
+                     "---\nowner: pat\nrun_home: %s\n---\n\n## repos\n%s" % (home, body))
+    env = {"STU_FLEET_FORGE": stub, "STU_FLEET_QUOTA_COMMAND": "", "STU_CONFIG": conf(["app", "lib"])}
+    for cwd, name in ((repos["app"], "fam"), (repos["lib"], "fam2")):
+        n = 7 if name == "fam" else 8
+        rc, out, err = pfleet("program", "new", "--issues", str(n), "--name", name, extra=dict(env), cwd=cwd)
+        check("program new in a two-row family succeeds from %s" % os.path.basename(cwd), rc, 0)
+        obj = open(os.path.join(home, "handoffs", "%s-issue-%d-objective.md" % (stu_fleet.stamp(T0)[:10], n))).read()
+        uid = "app#%d" % n
+        check("the unit is the home row's qualified id from %s" % os.path.basename(cwd), (
+            "| %s | Issue %d |" % (uid, n) in obj, "Units issued:           " + uid in obj,
+            "Ever issued:            " + uid in obj, "Outstanding:            " + uid in obj),
+            (True, True, True, True))
+        check("no bare id is left in the objective from %s" % os.path.basename(cwd),
+              re.findall(r"(?m)^(?:Units issued|Ever issued|Outstanding):\s+%d\s*$|^\| %d \|" % (n, n), obj), [])
+    env1 = dict(env, STU_CONFIG=conf(["app"]))
+    rc, out, err = pfleet("program", "new", "--issues", "9", "--name", "solo", extra=env1, cwd=repos["app"])
+    obj = open(os.path.join(home, "handoffs", "%s-issue-9-objective.md" % stu_fleet.stamp(T0)[:10])).read()
+    check("a one-row table keeps the bare id", (rc, "| 9 | Issue 9 |" in obj, "Outstanding:            9\n" in obj),
+          (0, True, True))
+
+
 def test_program_new_objective():
     home = os.path.join(PDIR, "objhome")
     shutil.rmtree(home, ignore_errors=True)
@@ -3450,7 +3537,7 @@ for t in (test_no_file_means_no_hold, test_lock_take_basics, test_hold_refuses_t
           test_free_gb_without_a_config, test_set_limit_undo_on_error,
           test_quota_reading_fails, test_set_limit, test_quiet_report, test_quiet_report_asks, test_quiet_report_fixes, test_sweep_report, test_sweep_epics,
           test_check_states, test_check_verdicts, test_check_owner_go_and_drop, test_check_budget_and_holds, test_check_limits, test_check_report, test_check_idle,
-          test_program_new, test_program_new_objective):
+          test_program_new, test_program_new_family_ids, test_program_new_objective):
     t()
 
 if FAILURES:

@@ -217,7 +217,15 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog="stu-ctx")
     ap.add_argument("--nonce", help="measure the subagent whose prompt carries this nonce "
                     "(STU-SUPERVISED / STU-NONCE line); a subagent always passes it")
+    ap.add_argument("--soft", type=int, help="the SOFT band in tokens (default RUN_CTX_SOFT or 160000); "
+                    "a flag, so the call needs no env prefix")
+    ap.add_argument("--hard", type=int, help="the HARD band in tokens (default RUN_CTX_HARD or 200000)")
     args = ap.parse_args(argv)
+    global SOFT, HARD
+    if args.soft is not None:
+        SOFT = args.soft
+    if args.hard is not None:
+        HARD = args.hard
     if args.nonce:
         path = nonce_path(args.nonce)
         cur, peak, turns, ctxs = scan(path, sidechain=True)

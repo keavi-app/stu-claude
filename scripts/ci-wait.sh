@@ -22,6 +22,7 @@
 #       | MERGED | NONE
 #       pr=… sha=… run=… verdict=… reruns=N failed=…   (failed= names are percent-encoded:
 #       only %, space, comma, tab and newline are escaped)
+#   --config PATH: use that stu config, as STU_CONFIG=PATH does (a flag, so no env prefix).
 #   Row selection: --slug OWNER/REPO (never --repo) picks the config row; a family that cannot
 #   be resolved is `CI: UNKNOWN … verdict=no-config` or `verdict=config-error`, never a default.
 #   Every forge read goes through stu-forge (STU_FORGE_CMD overrides it); a forge error is
@@ -67,6 +68,9 @@ bad() { printf '%s\n' "$*" >&2; exit 2; }
 while [ $# -gt 0 ]; do
   case "$1" in
     --pr) PR="${2:-}"; shift 2 ;;
+    --config) [ -n "${2:-}" ] || bad "ci-wait: --config needs a config file path"
+              case "$2" in /*) STU_CONFIG="$2" ;; *) STU_CONFIG="$PWD/$2" ;; esac
+              export STU_CONFIG; shift 2 ;;
     --slug) SLUG_ARG="${2:-}"; shift 2 ;;
     --repo) bad "ci-wait: --repo is gone; pass --slug OWNER/REPO (--repo now means a config row name elsewhere)" ;;
     --check) CHECK_ARG="${2:-}"; shift 2 ;;

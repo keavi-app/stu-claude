@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.2.38
+
+- `stu-fleet program new` in a config with two or more repo rows now writes the unit as
+  `<home row>#<n>` (Units table, `Units issued`, `Ever issued`, `Outstanding`). It wrote a bare
+  `<n>`, which `stu-run-check` refuses there (`id-form`), and that stopped runs.
+- A settle answer line such as `- lib:some-slug: yes` now releases the `lib:some-slug` unit. The
+  id list used to end at the first `:`, so a slug id read as `lib` and its unit stayed held. Only
+  a spaced dash (em, en or `--`), a colon followed by whitespace, markup or the line's end, or a
+  colon right after a number id (`app#42:yes`) ends the list.
+- `stu-fleet answer` keeps a `;` inside an answer's prose: a `;` starts the next run's answer only
+  when a run's own `<slug>:` follows it. A `; <word>:` that looks like a mistyped run prefix is
+  refused rather than read as prose.
+- `fine` now accepts every item of a brief that the answer does not otherwise name with `accept`,
+  `reverse` or `talk about`, flagged items included. It counts only as its own clause (`fine`,
+  `otherwise fine`, `the rest is fine`). `stu-fleet answer` prints the items it covers
+  (`fine accepts: 1, 3`) for the settler, and refuses the word anywhere else (`isn't fine`,
+  `fine by me`). Flags and verifier verdicts still show on each item's line.
+- `stu-env`, `stu-run-check`, `stu-forge`, `stu-verify`, `stu-ci-wait`, `stu-claims` and
+  `stu-ledger` take `--config PATH` in
+  place of a `STU_CONFIG=PATH` prefix, and `stu-ctx` takes `--soft N` and `--hard N`. Agent and
+  skill text now uses those flags, `git -C` and plain commands, with no env prefixes, `$(...)`
+  or `cd ... &&`, which permission hooks commonly refuse. Each seat agent says to prefer
+  single-statement commands, and the content lint keeps the three forms out.
+- Worktree cleanup (the fleet sweep and `stu-verify`) adds owner write permission to a worktree's
+  own files before removing it (never through a symlink or to a hard-linked file), then retries
+  once on "Permission denied". A worktree holding
+  read-only files, such as a Go module cache, could not be removed before.
+- When a fleet check finds an issue STALE (already fixed), `stu-fleet board checked` prints
+  `comment: issue #<n> | evidence: <file>`, and the coordinator comments on the issue with the
+  verifier's evidence. It does not close the issue.
+
 ## 0.2.37
 
 - `stu-ctx --nonce`, `stu-tree --nonce` and the fleet run board's actuals found no supervisor

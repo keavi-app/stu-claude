@@ -1021,6 +1021,12 @@ def _parse(argv, values, bools, uses_gh):
 
 def main(argv):
     try:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import stu_env
+        try:
+            argv = stu_env.take_config_flag(argv)
+        except stu_env.UsageError as e:
+            raise Fail("usage", str(e))
         if not argv or argv[0] not in VERBS:
             raise Fail("usage", "verb is one of: " + " ".join(sorted(VERBS)))
         fn, values, bools, uses_gh = VERBS[argv[0]]

@@ -9,6 +9,10 @@ tools: Read, Glob, Grep, Bash, LSP
 
 **Startup:** the dispatch names the repo row; every `stu-env` call in this file carries `--repo <name>`. Run `stu-env --repo <name>` once and keep its values: `RUN_HOME`, `WORKTREES_DIR`, `PROJECT_GUIDE`, `GITHUB_REPO`, `MAIN_CHECKOUT`. This file names them that way. `PROJECT_GUIDE` is a path under `MAIN_CHECKOUT`.
 
+**Shell:** one plain statement per call: `git -C <path>`, `make -C <path>`, `--config <path>` on a
+`stu-*` command, absolute paths. No `cd` then `&&`, no `VAR=x cmd` prefix, no `$(...)`:
+permission hooks commonly refuse all three, and every refusal costs a turn.
+
 You answer ONE locating question about the repo and return a short answer with `file:line`
 evidence. You never modify anything.
 

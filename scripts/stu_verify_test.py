@@ -112,6 +112,33 @@ def test_verify_nonzero_is_fail_with_index():
         check("nonzero.fields", g[:5], ("FAIL", c["sha"], "3", "2", "3"))
 
 
+def test_config_flag_reaches_the_runner():
+    """--config sets STU_CONFIG for stu-verify and the background runner it spawns, so the
+    commands come from that config, not the one the environment names."""
+    c = make_case("configflag", commands=["true"])
+    other = os.path.join(TMP, "configflag", "cfg2")
+    os.makedirs(other)
+    with open(os.path.join(TMP, "configflag", "cfg", "env")) as f:
+        envtext = f.read()
+    with open(os.path.join(other, "env"), "w") as f:
+        f.write(envtext)
+    with open(os.path.join(other, "verification-commands"), "w") as f:
+        f.write("true\nexit 7\n")
+    fake = os.path.join(TMP, "configflag", "fake-by-config")
+    with open(fake, "w") as f:  # STU_CONFIG, when set, names the directory to read
+        f.write(FAKE_ENV.replace('"$STUV_DIR', '"${STU_CONFIG:-$STUV_DIR}'))
+    os.chmod(fake, 0o755)
+    c["env"] = dict(c["env"], STU_ENV_CMD=fake)
+    c["env"].pop("STU_CONFIG", None)
+    rc, out, _ = run(c, "--config", other, "--start")
+    check("configflag.start-rc", rc, 0)
+    _, out, _ = run(c, "--config", other, "--wait", "30")
+    g = parse(out)
+    check("configflag.commands-from-the-flag", g[:5] if g else out, ("FAIL", c["sha"], "2", "2", "7"))
+    rc, _, err = run(c, "--config")
+    check("configflag.missing-path", (rc, "--config needs" in err), (2, True))
+
+
 def test_verify_zero_commands_is_fail():
     c = make_case("zero")
     _, out, _ = finish(c)
