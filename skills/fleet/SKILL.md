@@ -113,7 +113,12 @@ live agent: stop it (operation 5) and retry.
   directory (never retype it), then run
   `stu-fleet board checked <program path> --run <slug> --nonce <nonce> --return <file>`. The
   script reads the verdict: `HOLDS` or `PARTIAL` queues the run, so `next` prints its `start`;
-  `STALE` or `WRONG` leaves it not started, which `report` says once as `Not started:`;
+  `STALE` or `WRONG` leaves it not started, which `report` says once as `Not started:`. On
+  `STALE` it also prints `comment: issue #<n> | evidence: <file>`: post one comment on that
+  issue, `gh issue comment <n> --repo <its repo slug> --body-file <file you write>`, saying a
+  check found the problem already fixed on the base branch and giving the verifier's evidence
+  lines from the evidence file verbatim, so the issue does not go quiet. Never close the issue: the
+  owner does;
   `VACUOUS`, `UNVERIFIED` or no verdict goes to the owner as one numbered ask. A refusal (13)
   means a late or duplicate return: nothing changed, tell the owner as printed. A `checking` run
   whose verifier you no longer hold (you took over) goes back with
@@ -258,7 +263,9 @@ live agent: stop it (operation 5) and retry.
   show its `BLOCKED` lines and ask again. For each line
   `answer <slug> | draft: <path> | line: <text>`, dispatch a `stu:settler` with `MODE: write`
   (the model is the `model:` on that `answer` line, read fresh at answer time, else as for draft),
-  the draft path and the text verbatim; save its return under the return directory's `settle/`; run
+  the draft path, the text verbatim and, when the line has one, its `fine accepts: <n>, ...` field
+  as printed (a `fine` accepts every item the answer does not otherwise name; the script lists
+  them so no settler has to work it out); save its return under the return directory's `settle/`; run
   `stu-fleet board settled <program path> --run <slug> --return <file>`. Exit 1 (the written
   return is malformed, or its DRAFT differs from the recorded draft): show the `BLOCKED` lines to
   the owner and leave the run; do not re-dispatch the settler more than once for it. Otherwise its
@@ -297,12 +304,14 @@ live agent: stop it (operation 5) and retry.
   `<slug>: reverse <n> <their words>`, which also goes through `answer` and a write dispatch.
 - **Owner words, verbatim and one-to-one.** The owner's words go to `answer`, `board verdict` and
   every dispatch unchanged. A letter choice maps mechanically to that option's own text as written
-  in the brief, with nothing added. `answer` splits on `;` and newlines and reads
-  `accept|reverse|talk about <number>` anywhere: strip only `;` and newlines, and when the words
+  in the brief, with nothing added. `answer` starts a run's answer at each newline and at each `;` followed by a
+  run's own `<slug>:` (a `;` inside prose stays in it), and reads
+  `accept|reverse|talk about <number>` anywhere: pass the reply as it is, and when the words
   hold one of those keywords followed by a number, send it back for the owner to reword; never
   paraphrase it. An answer applies only to the question it answers; when a reply could cover more
-  than one question, ask which. A bare `fine` answers a whole brief: if the owner said it about
-  one item, ask for `accept <n>` and send that.
+  than one question, ask which. A `fine` accepts every item of that run's brief the answer does not
+  otherwise name, flagged items included: if the owner said it about one item, ask for
+  `accept <n>` and send that.
 - A `board settled` refusal (13) for an `add`: give the owner the printed line, which names
   `/stu:settle <objective path>`. After the owner says that settle is done, run
   `stu-fleet board requeue <program path> --run <slug>`.
@@ -364,7 +373,7 @@ written only by `stu-fleet`.
 ## 4. Context and handoff
 
 Measure your own context; do not estimate it. After every `board record`, every `board idle`
-and every report you confirm with `--sent`, run `RUN_CTX_SOFT=120000 stu-ctx` and read the band in brackets on its first line
+and every report you confirm with `--sent`, run `stu-ctx --soft 120000` and read the band in brackets on its first line
 (`context: <n> tokens  [<band>]`):
 
 - `OK`: carry on.

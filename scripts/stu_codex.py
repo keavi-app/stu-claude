@@ -29,7 +29,7 @@ RUNTIME_REGIONS = {
     '## Routing: which agent, which model\n': '9dc6e5594a271bf75346e519cc780e9eb501e03368eee3c3bb5246c09bbc358c',
     '## Turn discipline\n': 'a36c37dbf7ccf144b58733f060c211b3fdb437d6d362a6d6a28f8054d91626f0',
     '**After a repair has been sent, a prose-only stop is still interim:**': '5263f78ffb0a85270ee60a1f230b3eb795d1efa9dfd6b8ff5ebe6edfac506b40',
-    '## How to wait — never `sleep`\n': '0d2bb69da5f5937b79c49e0a63a42fb35d1c0c8413e866265b4d6998bed41b29',
+    '## How to wait — never `sleep`\n': 'd51cafa2d0595abe2e898efea4639c84370c3a745b2eda2981614ced4f12d0fc',
     '## Never background-and-wait on anything\n': '178042a380ef11e25f4ee1508ecb5ea91c08e5c5041b9bf1a4e47c24376ae303',
     'Dispatch **one** orchestrator, `subagent_type: "stu:orchestrator"`, pointed at\n': 'bdc1e0a5e2c1ad38a43d3b85da42917c6c1586850325ef2e5044d320ecd209d4',
     '## Model selection — dispatch by agent name, not by model\n': '34df0c3f9e2e810d391b549920c786f3b321bc595907d6219dc758c2b8609c86',
@@ -91,7 +91,7 @@ from its report, worktree and PR, never from silence alone.
 line with bounded `write_stdin` calls:
 
 ```
-STU_CONFIG=<CONFIG_PATH> stu-ci-wait --pr <n> --slug <the row's REPO_SLUG>
+stu-ci-wait --config <CONFIG_PATH> --pr <n> --slug <the row's REPO_SLUG>
 ```
 
 Its terminal line remains:

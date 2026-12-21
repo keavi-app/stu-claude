@@ -120,6 +120,13 @@ with tempfile.TemporaryDirectory() as tmp:
     check("nonce counts that file's turns", "turns: 2" in r.stdout, True)
     r = run_ctx(tmp)
     check("no flag still reads the root transcript", "context: 100,000 tokens" in r.stdout, True)
+    r = run_ctx(tmp, "--soft", "90000")
+    check("--soft sets the SOFT band with no env prefix", ("[SOFT EXCEEDED" in r.stdout, "soft: 90,000" in r.stdout),
+          (True, True))
+    r = run_ctx(tmp, "--soft", "90000", "--hard", "95000")
+    check("--hard sets the HARD band", "[HARD EXCEEDED" in r.stdout, True)
+    r = run_ctx(tmp, "--soft", "200000", RUN_CTX_SOFT="90000")
+    check("--soft beats RUN_CTX_SOFT", "[OK]" in r.stdout, True)
     r = run_ctx(tmp, "--nonce", "nonce-zzz-000")
     check("zero matches is nonzero, never the root fallback",
           (r.returncode != 0, "99,999" in r.stdout, "nonce" in r.stderr), (True, False, True))

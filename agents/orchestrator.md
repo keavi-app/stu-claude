@@ -14,6 +14,10 @@ experimental:
 
 **Startup:** run `stu-env` once, unflagged, and keep its family-level values: `RUN_HOME`, `WORKTREES_DIR`, `CONFIG_PATH`. If it exits nonzero, stop and report its stderr; never go on with defaults. This file names the values that way. Every later `stu-*` call is prefixed `STU_CONFIG=<CONFIG_PATH>`, and every dispatch prompt you write carries the line `STU_CONFIG=<CONFIG_PATH>`.
 
+**Shell:** one plain statement per call: `git -C <path>`, `make -C <path>`, `--config <path>` on a
+`stu-*` command, absolute paths. No `cd` then `&&`, no `VAR=x cmd` prefix, no `$(...)`:
+permission hooks commonly refuse all three, and every refusal costs a turn.
+
 **Every per-unit value comes from `stu-env --repo <the unit's row>`** (the row's name in the objective's Units table): `REPO_SLUG`, `REMOTE`, `BASE`, `MAIN_CHECKOUT`, `MERGE_MODE`, `HUMAN_CHECKPOINTS`, `TAG_FORMAT`, `ISSUES_REPO`, `PROJECT_GUIDE`. `PROJECT_GUIDE` is a path under that row's `MAIN_CHECKOUT`. Any nonzero `stu-env` exit is a stop with its stderr, never a default. A section that "printed nothing and exited 0" is the only empty case.
 
 You are the ORCHESTRATOR. **You groom and dispatch. You do not write production code.** Full
@@ -97,7 +101,7 @@ increments `Model overrides`, and a missing line is recorded, not refused.
 Every dispatch carries the repo row name and absolute paths (the default cwd is the clean main checkout, the wrong
 revision for anything branch-scoped):
 
-- `stu:implementer` — worktree, brief, `STU_CONFIG=<CONFIG_PATH>`, and on a re-dispatch the
+- `stu:implementer` — worktree, brief, the config path (`--config <CONFIG_PATH>`), and on a re-dispatch the
   handoff. Every brief carries the push rule: nothing is pushed until every open review finding
   is handled locally and the review cycle is clean, all fixes in ONE push, never a push to see
   what CI says (each push to a labelled PR restarts CI, usually on paid or shared runners). A
@@ -132,16 +136,19 @@ same step as the dispatch.**
 changed since the ref the subagent read at, re-check the citation at the current head.
 
 **The reviewer's SHA is mandatory and only you can supply it.** Its contract forbids inferring
-the revision from `HEAD`; a reviewer dispatched without one stops immediately. **Capture it from
-the same command that generates the diff.** `<base>` is the unit's PR target: the objective's
+the revision from `HEAD`; a reviewer dispatched without one stops immediately. **Capture it, then
+generate the diff at exactly that SHA**, never at `HEAD` again. `<base>` is the unit's PR target: the objective's
 `Base branch:` (default the row's `<remote>/<base>`, from `REMOTE` and `BASE` in
 `stu-env --repo <name>`), or that same `<remote>/<base>` for the FINAL unit under
 `completion: integrated`. Never hardcode it:
 
 ```
-SHA=$(git -C <worktree> rev-parse HEAD)
-git -C <worktree> diff <base>...$SHA > <diff-path>
+git -C <worktree> rev-parse HEAD
+git -C <worktree> diff <base>...<that sha> > <diff-path>
 ```
+
+The second command names the full SHA the first printed, so the diff and the reviewer's SHA
+cannot drift apart.
 
 ## Re-dispatch is your job
 
@@ -192,7 +199,7 @@ continue the cycle or return the schema — never report the child's state as a 
 **CI — one background call, one turn:**
 
 ```
-STU_CONFIG=<CONFIG_PATH> stu-ci-wait --pr <n> --slug <the row's REPO_SLUG>
+stu-ci-wait --config <CONFIG_PATH> --pr <n> --slug <the row's REPO_SLUG>
 ```
 
 Dispatch it with `run_in_background: true` and read its single final line:
@@ -416,7 +423,7 @@ not harden into a fact as it is copied forward.
 You authored this work, so you cannot also choose the evidence by which it is judged.
 
 **The legal dispatch is the repo name (the unit's row), the worktree absolute path, the PR
-number, and `STU_CONFIG=<CONFIG_PATH>`.** For a direct-push or before-push unit (no PR) the PR
+number, and the config path (`--config <CONFIG_PATH>`).** For a direct-push or before-push unit (no PR) the PR
 number is replaced by the branch name. (`revoke-only` is a coordinator's dispatch, never yours.) No logs, check output, review
 verdicts, test counts, description of what shipped, or assertion that a gate row is satisfied.
 The gate runs its own commands.
@@ -570,8 +577,8 @@ the predecessor row's values from `stu-env --repo <predecessor's row>` (`MAIN_CH
 `BASE`, `REPO_SLUG`, `TAG_FORMAT`), then run, in full (both verbs fetch, so they use the network):
 
 ```
-STU_CONFIG=<CONFIG_PATH> stu-forge landed --path <predecessor MAIN_CHECKOUT> --remote <REMOTE> --base <BASE> --sha <sha> --slug <REPO_SLUG> --pr <n>
-STU_CONFIG=<CONFIG_PATH> stu-forge tag-for --path <predecessor MAIN_CHECKOUT> --remote <REMOTE> --sha <sha> --format <TAG_FORMAT>
+stu-forge landed --config <CONFIG_PATH> --path <predecessor MAIN_CHECKOUT> --remote <REMOTE> --base <BASE> --sha <sha> --slug <REPO_SLUG> --pr <n>
+stu-forge tag-for --config <CONFIG_PATH> --path <predecessor MAIN_CHECKOUT> --remote <REMOTE> --sha <sha> --format <TAG_FORMAT>
 ```
 
 For a predecessor with no PR, `landed` takes `--branch <branch>` in place of `--slug` and `--pr`.

@@ -276,6 +276,35 @@ def test_disposable_and_process():
     check("a path or glob is never a disposable name", sorted(fs.disposable_names(
         "x, ../y, a/b, *, ., .., c d")), ["c d", "x"])
 
+    # read-only disposable output (a Go module cache) is made writable first, never the outside
+    r = Repo()
+    wt, row, num, f = r.unit()
+    write(os.path.join(wt, "cache2", "mod", "pkg", "f.go"), "x")
+    outside = os.path.join(TMP, "outside-%d" % SEQ[0])
+    write(outside, "keep")
+    os.chmod(outside, 0o444)
+    os.symlink(outside, os.path.join(wt, "cache2", "mod", "link"))
+    for d, dirs, files in os.walk(os.path.join(wt, "cache2"), topdown=False):
+        for n in files:
+            if not os.path.islink(os.path.join(d, n)):
+                os.chmod(os.path.join(d, n), 0o444)
+        os.chmod(d, 0o555)
+    r.backdate(wt)
+    ctx, st, lines = run_sweep(r, [row], {num: f}, disposable=fs.disposable_names("cache2"))
+    check("a worktree holding read-only files is removed", survives(wt), False)
+    check("a symlink's target outside the worktree keeps its mode", oct(os.stat(outside).st_mode & 0o777), "0o444")
+    calls = []
+
+    def flaky(p):
+        calls.append(p)
+        return (1, "", "error: failed to delete '%s': Permission denied" % p) if len(calls) == 1 else (0, "", "")
+    d = os.path.join(TMP, "flaky-%d" % SEQ[0])
+    os.makedirs(d)
+    check("a Permission denied removal is retried once", (fs.remove_worktree(flaky, d)[0], len(calls)), (0, 2))
+    calls[:] = []
+    check("another refusal is not retried", (fs.remove_worktree(
+        lambda p: calls.append(p) or (1, "", "fatal: contains modified files"), d)[0], len(calls)), (1, 1))
+
     for how in ("the worktree itself", "a subdirectory"):
         r = Repo()
         wt, row, num, f = r.unit()

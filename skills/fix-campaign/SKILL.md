@@ -28,16 +28,17 @@ exist.
 ## Phase 1 — Triage (you do this, not a subagent)
 
 ```bash
-SINCE=$(date -u -v-7d +%F)         # macOS. Linux: date -u -d '7 days ago' +%F
-EXTRA="<TRIAGE_EXTRA>"             # extra search qualifiers from the config; often empty
+date -u -v-7d +%F                  # macOS. Linux: date -u -d '7 days ago' +%F
 ```
 
-List the open issues from the last week with the forge's own CLI:
+Write the date it prints in place of `<SINCE>` below, and the config's `TRIAGE_EXTRA` (extra
+search qualifiers, often empty) in place of `<EXTRA>`: literal values, so the list is one plain
+command. List the open issues from the last week with the forge's own CLI:
 
 ```
 # GitHub example
 gh issue list --repo GITHUB_REPO \
-  --search "is:issue state:open no:parent-issue created:>$SINCE $EXTRA" \
+  --search "is:issue state:open no:parent-issue created:><SINCE> <EXTRA>" \
   --json number,title,labels --limit 100
 ```
 

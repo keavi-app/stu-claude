@@ -186,6 +186,20 @@ def test_lookup_order():
         write(env_cfg, "---\nowner: env\n---\n")
         v = parse(run(repo, env_for(home, gh, STU_CONFIG=env_cfg))[1])
         check("STU_CONFIG beats repo", (v["OWNER"], v["CONFIG_PATH"]), ("env", rp(env_cfg)))
+        # --config is the flag form of the STU_CONFIG prefix, on every subcommand
+        for args in (("--config", env_cfg), ("--config=" + env_cfg,)):
+            rc, out, err = run(repo, env, *args)
+            v = parse(out)
+            check("--config %r beats repo" % (args,), (rc, v.get("OWNER"), v.get("CONFIG_PATH")), (0, "env", rp(env_cfg)))
+        write(env_cfg, "---\nowner: env\n---\n\n## notes\nfrom the flag\n")
+        check("--config reaches a section", run(repo, env, "section", "notes", "--config", env_cfg)[:2], (0, "from the flag\n"))
+        check("--config beats STU_CONFIG", parse(run(repo, env_for(home, gh, STU_CONFIG=repo_cfg), "--config", env_cfg)[1])["OWNER"], "env")
+        for args, why in ((("--config",), "no value"), (("--config", "--json"), "a flag for a value"),
+                          (("--config=",), "empty"), (("--config", env_cfg, "--config", env_cfg), "twice")):
+            rc, out, err = run(repo, env, *args)
+            check("--config refused: " + why, (rc, "--config" in err), (4, True))
+        rc, out, err = run(repo, env, "--config", os.path.join(tmp, "nope.md"))
+        check("a --config file that is missing is no config, never a fallback", rc, 2)
 
 
 def test_frontmatter_overrides():

@@ -177,7 +177,7 @@ must not be discouraged, only isolated. Extract your own copy
 you need `git log`/`blame` — **path first, then commit-ish**; reversed, git treats the SHA as the
 destination directory and checks out the default revision instead). **Never a live worktree,
 never a CI-owned tree, never another agent's.** Every Bash call is a fresh shell, so a path
-captured as `DIR=$(mktemp -d)` is empty by the next call — silently yielding `worktree remove ""`
+captured from `$(mktemp -d)` into a shell variable is empty by the next call — silently yielding `worktree remove ""`
 and tests that run against your working directory while reading as isolated. Generate the path,
 read it, paste the literal.
 

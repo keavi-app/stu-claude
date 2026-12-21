@@ -3,6 +3,9 @@
 
   stu-env [--json] [--defaults] [--repo NAME]
                             KEY=value lines (shell-quoted); --defaults needs no config
+  --config PATH             on any form: use the config at PATH, as STU_CONFIG=PATH does. A
+                            flag, not an env prefix, so the call is one plain statement
+                            (stu-run-check, stu-forge and stu-ci-wait take it too)
   stu-env section ID [--repo NAME]
                             body of "## ID" (a non-home row: "## ID @NAME"); empty if absent
   stu-env rows              one line per repo row: NAME<TAB>PATH<TAB>SLUG<TAB>VISIBILITY<TAB>HOME|-
@@ -920,6 +923,34 @@ def _resolve(cwd, require_config, repo, forge_lookup, full):
 
 # ---- command line ----------------------------------------------------------------------
 
+def take_config_flag(argv):
+    """-> argv without `--config PATH` / `--config=PATH`, having set STU_CONFIG to PATH for this
+    process and its children. It is the flag form of a `STU_CONFIG=PATH cmd` prefix: permission
+    hooks commonly refuse an env prefix, and agents spent turns on the refusals. Raises
+    UsageError for a missing value or a second --config."""
+    out, seen, i = [], None, 0
+    while i < len(argv):
+        a = argv[i]
+        if a == "--config" or a.startswith("--config="):
+            if a == "--config":
+                if i + 1 >= len(argv) or not argv[i + 1] or argv[i + 1].startswith("--"):
+                    raise UsageError("--config needs a config file path")
+                val, i = argv[i + 1], i + 1
+            else:
+                val = a[len("--config="):]
+                if not val:
+                    raise UsageError("--config needs a config file path")
+            if seen is not None:
+                raise UsageError("--config is given twice")
+            seen = val
+        else:
+            out.append(a)
+        i += 1
+    if seen is not None:
+        os.environ["STU_CONFIG"] = os.path.abspath(os.path.expanduser(seen))
+    return out
+
+
 def _parse_args(args):
     """-> (command, positionals, flags). Raises UsageError."""
     cmd = None
@@ -945,8 +976,9 @@ def _parse_args(args):
     return cmd, pos, flags
 
 
-USAGE = ("usage: stu-env [--json] [--defaults] [--repo NAME] | section|records|commands ID "
-         "[--repo NAME] | rows | fill [--pr N] [--sha SHA] [--slug S] [--base B] < command")
+USAGE = ("usage: stu-env [--config PATH] [--json] [--defaults] [--repo NAME] | "
+         "section|records|commands ID [--repo NAME] | rows | "
+         "fill [--pr N] [--sha SHA] [--slug S] [--base B] < command")
 
 
 def main(argv):
@@ -969,6 +1001,7 @@ def main(argv):
 
 
 def _main(args):
+    args = take_config_flag(args)
     if args and args[0] == "fill":
         return _fill_main(args[1:])
     cmd, pos, flags = _parse_args(args)

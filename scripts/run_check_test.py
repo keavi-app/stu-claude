@@ -1287,13 +1287,53 @@ def test_owner_question_hold_shapes():
                       (1, True))
 
 
+def test_answer_line_ids():
+    """The id list of an answer line ends at a spaced dash or a colon followed by whitespace;
+    a colon inside a qualified slug id does not end it."""
+    sys.path.insert(0, HERE)
+    import run_check
+    a = run_check.answered
+    cases = [
+        ("slug id, colon answer", "lib:some-slug", ["- lib:some-slug: yes"], True),
+        ("slug id, dash answer", "lib:some-slug", ["- lib:some-slug \u2014 Ship it?: yes"], True),
+        ("slug id, en dash", "lib:some-slug", ["- lib:some-slug \u2013 Ship it?: yes"], True),
+        ("slug id, ascii dashes", "lib:some-slug", ["- lib:some-slug -- Ship it?: yes"], True),
+        ("hash id, colon answer", "app#42", ["- app#42: yes"], True),
+        ("hash id, dash answer", "app#42", ["- app#42 \u2014 Ship it?: yes"], True),
+        ("several ids", "lib:b-slug", ["- app#42, lib:a-slug, lib:b-slug: all yes"], True),
+        ("several ids, dash", "app#42", ["- lib:a-slug, app#42 \u2014 Ship it?: yes"], True),
+        ("the prefix alone is not the unit", "lib", ["- lib:some-slug: yes"], False),
+        ("an id in the answer prose is not named", "app#7", ["- app#42: yes, and app#7 too"], False),
+        ("an id after the dash is not named", "app#7", ["- app#42 \u2014 does app#7 wait?: no"], False),
+        ("colon at the line's end", "app#42", ["- app#42:"], True),
+    ]
+    for name, ident, lines, want in cases:
+        check("answer ids: " + name, a(ident, "Ship it?", 1, lines), want)
+    # end to end: a slug-id unit answered with a colon is released
+    def q(head):
+        return "## %s\n\n**Why it is the owner's:** row 6 \u2014 scope\n**Recommendation:** x\n" % head
+    for name, answer in (("colon", "- lib:some-slug: yes\n"),
+                         ("dash", "- lib:some-slug \u2014 Ship it?: yes\n")):
+        with tempfile.TemporaryDirectory() as tmp:
+            w = World(tmp, {"app": {}, "lib": {}})
+            o = os.path.join(w.tmp, "h", "2026-11-13-run-objective.md")
+            write(o, objective([("lib:some-slug", "lib", "-"), ("lib#3", "lib", "-")],
+                               scoreboard=[("Units issued", "lib:some-slug, lib#3")]))
+            write(os.path.join(w.tmp, "h", "2026-11-13-run-questions.md"), "# Questions\n\n"
+                  + q("lib:some-slug \u2014 Ship it?") + "\n## Answers \u2014 d\n\n" + answer)
+            r = os.path.join(w.tmp, "return.txt")
+            write(r, ret(CLOSED_IDS="lib:some-slug", REMAINING_IDS="lib#3"))
+            rc, out, err = w.run(["--objective", o, "--return", r])
+            check("a slug-id unit answered with a %s is released" % name, (rc, term(out), err), (0, "OK", ""))
+
+
 for t in (test_supervisor_return, test_closing_by_ancestry, test_wrong_field_for_mode, test_after_pass_failed,
           test_before_push, test_approved, test_tagged, test_park_and_closes,
           test_integrated, test_legacy_and_flat, test_units_changed_child_inherits_after, test_exit_3,
           test_passed_and_ready, test_human_merge_ids, test_before_push_leg2, test_before_push_wrong_fields,
           test_waiting_and_after,
           test_close_paths, test_park_anywhere, test_closed_but_remaining, test_closed_and_moved,
-          test_owner_question_hold, test_owner_question_hold_shapes):
+          test_owner_question_hold, test_owner_question_hold_shapes, test_answer_line_ids):
     t()
 
 if FAILURES:

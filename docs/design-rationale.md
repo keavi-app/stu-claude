@@ -1015,3 +1015,46 @@ now takes the first user message within the first 40 records; attachment records
 and a later user message never counts, so a nonce quoted mid-conversation cannot name an agent.
 The failure message names the folder searched and the number of agent files, so the next layout
 change explains itself instead of reading as a missing nonce.
+
+## Fleet papercuts from three same-day fleets (0.2.38)
+
+Three fleets on one day merged about 24 PRs between them. These are the fixes their transcripts
+asked for.
+
+- **`program new` writes the home row's qualified id in a family.** `stu-run-check` refuses a
+  bare unit id when the config's repos table has two or more rows (`id-form`), and `program new`
+  wrote one anyway: `123` in the Units table and the scoreboard. It happened 22 times and
+  stopped two runs, one after its PR had merged. In a family the objective now names
+  `<home row>#<n>`, because the issues `program new` reads are the home row's.
+- **An answer line's id list ends at a spaced dash or `: `.** `answered()` cut the line at its
+  first `:`, so `- lib:some-slug: yes` named the unit `lib` and the slug-id unit stayed held
+  after settle. A colon inside a token is part of the id; only a colon followed by whitespace (or
+  the line's end) ends the list.
+- **`answer` keeps a `;` in prose.** It split the owner's line on every `;`, so prose with a
+  semicolon became two "answers". A `;` now starts a new run's answer only when a run's own
+  `<slug>:` follows it. A `; <word>:` whose word has a digit or a dash and names no run is
+  refused, because it is more likely a mistyped prefix than prose, and reading it as prose would
+  hand that run's answer to the run before it.
+- **`fine` accepts every item the answer does not otherwise name.** It used to cover only
+  unflagged and `owner-only` items. In one fleet an owner's bare `fine` left the flagged items
+  unanswered, and a second settler write was needed for rulings the owner had meant to accept.
+  The flags and verifier verdicts still show on each item's line, which is where the owner reads
+  them before answering. `answer` lists the items a `fine` covers (`fine accepts: ...`) so the
+  settler writes a list instead of deriving one, and a negated `fine` ("not fine") is refused.
+- **Agent commands are single statements.** Skill and agent text told agents to run
+  `STU_CONFIG=<path> stu-...`, `NAME=$(...)` and similar forms. Permission hooks commonly refuse
+  an env prefix, command substitution and `cd ... &&`, and across two fleets about 1,000 agent
+  turns went to those refusals (implementers most, then verifiers and orchestrators). The `stu-*`
+  commands agents run take `--config PATH` in place of the prefix and `stu-ctx` takes `--soft`.
+  Every seat agent carries one line saying so, and the content lint refuses the three forms in
+  `skills/` and `agents/`.
+- **Worktree removal makes the tree writable first.** A worktree holding read-only files (a Go
+  module cache) failed every removal with "Permission denied". Git unregisters the worktree
+  before it deletes the files, so after one failure the tree is no longer a worktree and no retry
+  can remove it. The sweep and `stu-verify` therefore add `u+w` to that worktree's own entries
+  (never following a symlink) before removing it, and retry once on another "Permission
+  denied".
+- **A STALE check leaves a comment on the issue.** A verifier found an issue already fixed, the
+  run ended as not started, and nothing was said on the issue. `board checked` now prints
+  `comment: issue #<n> | evidence: <file>` and the coordinator posts the evidence there. It never
+  closes the issue: that is the owner's call.

@@ -14,6 +14,7 @@ A finished result for the same sha is reused, never re-run, with one exception: 
 a cached FAIL and runs the commands again, once per sha. The new result is marked "retried", so a
 second --retry on a retried FAIL (or on a PASS) changes nothing. The worktree lives at
 RUN_HOME/verify/<sha> and is removed (no --force) once a result exists.
+`--config PATH` on any form uses that stu config, as STU_CONFIG=PATH does.
 """
 import json
 import os
@@ -149,13 +150,25 @@ def runner(repo, sha):
     # The result is published last: its existence means the run, its log and its cleanup are
     # finished. It is written even if the cleanup raises, so a SHA is never left without one.
     try:
-        r = _git(env["MAIN_CHECKOUT"], "worktree", "remove", p["wt"])
+        r = _remove_wt(env["MAIN_CHECKOUT"], p["wt"])
         if r.returncode != 0:
             with open(p["log"], "ab") as lf:
                 lf.write(("[stu-verify] worktree not removed: %s\n" % r.stderr.strip()).encode())
     finally:
         _write_result(p, res)
     return 0
+
+
+def _remove_wt(main, wt, *flags):
+    """`git worktree remove [flags] wt`, retried once after `u+w` on that worktree when git says
+    "Permission denied" (read-only files such as a Go module cache). -> CompletedProcess-like."""
+    import fleet_sweep
+
+    def run(p):
+        r = _git(main, "worktree", "remove", *(list(flags) + [p]))
+        return r.returncode, r.stdout, r.stderr
+    rc, out, err = fleet_sweep.remove_worktree(run, wt)
+    return subprocess.CompletedProcess([], rc, out, err)
 
 
 def _resolve_sha(env, sha):
@@ -181,7 +194,7 @@ def _discard_failed(env, p):
         f.flush()
         os.fsync(f.fileno())
     if os.path.exists(p["wt"]):
-        _git(env["MAIN_CHECKOUT"], "worktree", "remove", "--force", p["wt"])
+        _remove_wt(env["MAIN_CHECKOUT"], p["wt"], "--force")
     for k in ("result", "pid", "log"):
         try:
             os.remove(p[k])
@@ -201,7 +214,7 @@ def start(repo, sha_arg, retry=False):
     if pid and _alive(pid):
         return 0
     if os.path.exists(p["wt"]):
-        _git(env["MAIN_CHECKOUT"], "worktree", "remove", p["wt"])
+        _remove_wt(env["MAIN_CHECKOUT"], p["wt"])
     r = _git(env["MAIN_CHECKOUT"], "worktree", "add", "--detach", p["wt"], sha)
     if r.returncode != 0:
         raise Usage("git worktree add failed: %s" % r.stderr.strip())
@@ -248,7 +261,13 @@ def wait(repo, sha_arg, secs):
 
 def main(argv):
     try:
-        a, repo, sha, secs, mode = argv[1:], None, None, None, None
+        sys.path.insert(0, HERE)
+        import stu_env
+        try:
+            a = stu_env.take_config_flag(argv[1:])
+        except stu_env.UsageError as e:
+            raise Usage(str(e))
+        repo, sha, secs, mode = None, None, None, None
         i = 0
         while i < len(a):
             x = a[i]

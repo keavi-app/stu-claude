@@ -975,6 +975,8 @@ ARMING_FIELDS = ("CLOSED_IDS", "MERGED_IDS", "READY_IDS", "PASSED_IDS", "HUMAN_M
 _Q_SPLIT = re.compile(r"\s+(?:—|–|--|-)\s+")
 _Q_ROW = re.compile(r"(?i)Why it is the owner(?:'|’)s\**\s*:\s*\**\s*rows?\s+([0-9][0-9 ,and&/-]*)")
 _ID_TOKEN = re.compile(r"[^\s,;()\[\]`*]+")
+# Where the id list of an answer line ends. A bare `:` would cut `lib:some-slug` to `lib`.
+ANSWER_LEAD_END = re.compile(r"\s+(?:\u2014|\u2013|--)\s+|:(?=\s|$)")
 
 
 def questions_path(objective_path):
@@ -1021,13 +1023,15 @@ def ids_in(text, issued):
 
 def answered(ident, question, n_for_unit, answers):
     """An entry is answered when an answer line `- <id>[, <id> ...] — <question>: <answer>` (or
-    `- <ids>: <answer>`) names its unit among the ids before the first dash or colon and either
-    quotes its question or the unit has only this one entry."""
+    `- <ids>: <answer>`) names its unit among the ids before the first separator and either
+    quotes its question or the unit has only this one entry. The separators are a spaced dash
+    (an em or en dash, or `--`) and a colon followed by whitespace or the line's end: a colon
+    inside a token is part of a qualified slug id (`lib:some-slug`), never the end of the list."""
     for ln in answers:
         m = re.match(r"^\s*[-*]\s*(.*)$", ln)
         if not m:
             continue
-        lead = re.split(r"\s+(?:—|–|--)\s+|:", m.group(1), maxsplit=1)[0]
+        lead = re.split(ANSWER_LEAD_END, m.group(1), maxsplit=1)[0]
         names = [t.strip("*#` ") for t in re.split(r"[,\s]+", lead) if t.strip("*#` ")]
         if ident in names and (n_for_unit == 1 or question in ln):
             return True
@@ -1329,6 +1333,10 @@ def run_judgment_return(argv):
 
 def main(argv):
     try:
+        try:
+            argv = stu_env.take_config_flag(argv)
+        except stu_env.UsageError as e:
+            raise ToolError("usage", str(e))
         if argv and argv[0] in ("--groomer-return", "--designer-return"):
             lines, blocked = run_judgment_return(argv)
             for ln in lines:

@@ -48,7 +48,9 @@
                                         unless the policy says `check` now)
   stu-fleet board checked PROGRAM --run SLUG --nonce N --return FILE
                                         fold a verifier return into a `checking` run (refused 13 on
-                                        a wrong state or nonce); or
+                                        a wrong state or nonce); a STALE also prints
+                                        `comment: issue #N | evidence: FILE` (the issue to comment
+                                        on with that evidence); or
   stu-fleet board checked PROGRAM --run SLUG --owner go|drop --line TEXT
                                         the owner's word on a run not started (0 launches, stop
                                         `check: ...`); go writes TEXT to the objective's rulings
@@ -229,12 +231,16 @@ numbered item lines already written, then a blank line, then one `Answer:` line 
 brief (`Answer: <slug>: fine | accept <a> | reverse <a>, <b> | talk about <z>` for one run, built
 from the items still shown, `Answer per
 run, one per line or separated by ';': <slug>: <answer>` for several); `brief: none` with no
-drafts. `answer` (writes nothing but the limits log) splits `--line` on newlines and `;` into `<slug>: <answer>`
-segments (a segment with no slug belongs to the only run with a draft); it prints `answer <slug>
-| draft: <DRAFT path> | line: <answer>` for each answered run and `unanswered <slug>` for each
+drafts. `answer` (writes nothing but the limits log) splits `--line` into `<slug>: <answer>` segments at
+each newline and at each `;` followed by a run's own `<slug>:`, so a `;` in prose stays in it (a
+segment with no slug belongs to the only run with a draft); it prints `answer <slug>
+| draft: <DRAFT path> | line: <answer>` for each answered run, with ` | fine accepts: <n>, ...` after
+the line when it says `fine` (every item not written and not named by accept, reverse or talk
+about) and `unanswered <slug>` for each
 drafted run left out, or exit 1 with `BLOCKED: <detail>` lines then `BLOCKED` for an unknown or
-draft-less slug, a slug twice, or an accept, reverse or talk about number outside 1..RULINGS or
-already written. It does not interpret the answer further. With a `Models:` header it takes a
+draft-less slug, a slug twice, an accept, reverse or talk about number outside 1..RULINGS or
+already written, a negated `fine` ("not fine"), or a `; <word>:` whose word has a digit or a dash
+and names no run (a mistyped prefix). It does not interpret the answer further. With a `Models:` header it takes a
 fresh reading and each `answer` line ends `| model: <judgment model>`. An answer that says `accept`,
 `reverse` or `talk about` followed by `Q<n>` is BLOCKED: `Q<n>` is a report ask, not a run's item.
 
@@ -1815,26 +1821,36 @@ def plain_claimed(run_home, programs_skip=None):
     return held
 
 
-def plain_objective(n, title, today):
+def unit_prefix(cfg):
+    """`<home row>#` when the config's repos table has two or more rows, else "". run_check
+    refuses a bare unit id in such a family (class id-form), so `program new` must not write one."""
+    rows = cfg.get("_ROWS") or []
+    if len(rows) >= 2 and rows[0].get("name"):
+        return rows[0]["name"] + "#"
+    return ""
+
+
+def plain_objective(n, title, today, prefix=""):
+    uid = "%s%d" % (prefix, n)
     return (
         "# Objective: issue #%d, %s\n\n"
         "Written %s. Mode: plain. Cycle cap: 4.\n\n"
         "## What done means\n\n"
         "Issue #%d is resolved: its described problem is fixed and the change is merged, or the run "
         "reports why it cannot be.\n\n"
-        "## Units\n\n| ID | What it is | Contended resource |\n|---|---|---|\n| %d | %s | - |\n\n"
+        "## Units\n\n| ID | What it is | Contended resource |\n|---|---|---|\n| %s | %s | - |\n\n"
         "## Rulings already given\n\n"
         "## Scoreboard\n\n"
         "Run state:              running\n"
         "Cycles used:            0/4\n"
-        "Units issued:           %d\n"
-        "Ever issued:            %d\n"
+        "Units issued:           %s\n"
+        "Ever issued:            %s\n"
         "Closed:                 NONE\n"
         "Merged:                 NONE\n"
         "Readied:                NONE\n"
         "Parked:                 NONE\n"
-        "Outstanding:            %d\n"
-        "Last handoff:           none\n" % (n, title, today, n, n, title, n, n, n))
+        "Outstanding:            %s\n"
+        "Last handoff:           none\n" % (n, title, today, n, uid, title, uid, uid, uid))
 
 
 def plain_create(path, text, created):
@@ -2041,7 +2057,7 @@ def program_new(a):
     objs = []
     for n, title in runs:
         opath = os.path.join(run_home, "handoffs", "%s-issue-%d-objective.md" % (today, n))
-        objs.append((opath, plain_objective(n, title, today)))
+        objs.append((opath, plain_objective(n, title, today, unit_prefix(cfg))))
         lines.append("- issue-%d: %s | after: none | resources: none | check: #%d" % (n, opath, n))
     if excluded:
         lines += ["", "## Excluded"] + ["- #%d%s: %s" % (n, ' "%s"' % t if t else "", why)
@@ -2557,6 +2573,9 @@ def cmd_board(sub, a):
             entry = take_actuals(run["slug"], b)
         st.write(board)
         print(board_line(b))
+        if sub == "checked" and "owner" not in a and b["stop"].startswith("check: STALE") and run.get("check"):
+            # An already-fixed issue gets its evidence on the issue, so the run's end is not silent
+            print("comment: issue #%d | evidence: %s" % (run["check"], os.path.abspath(a["return"])))
         if entry is not None:
             if "unavailable" in entry:
                 print("actuals: unavailable \u2014 %s" % entry["unavailable"])
@@ -3317,6 +3336,37 @@ def cmd_brief(sub, a):
 
 
 ANSWER_WORDS = ("fine", "accept", "reverse", "talk")
+ANSWER_NAMED = r"\b(accept|reverse|talk about)\b\s+(\d+(?:\s*,\s*\d+)*)"
+
+
+def answer_segments(line, slugs):
+    """The owner's reply split into per-run segments, prose intact. A newline always ends a
+    segment; a `;` ends one only when a run's own `<slug>:` follows it, so a semicolon inside
+    an answer's prose stays in that answer. -> ([segment], [problem]): a `;` followed by a
+    `<word>:` that has a digit or a dash and is no run's slug looks like a mistyped prefix, and
+    is refused rather than read as prose."""
+    segs, problems = [], []
+    known = "|".join(re.escape(x) for x in sorted(slugs, key=len, reverse=True))
+    for ln in line.split("\n"):
+        parts = re.split(r";\s*(?=(?:%s)\s*:)" % known, ln) if known else [ln]
+        for part in parts:
+            for m in re.finditer(r";\s*(%s)\s*:" % SLUG_RE, part):
+                word = m.group(1)
+                if word not in slugs and re.search(r"[0-9-]", word):
+                    problems.append("%r after a ';' looks like a run prefix but names no run in "
+                                    "this program; fix the slug, or put each run's answer on its "
+                                    "own line" % word)
+            segs.append(part.strip().rstrip(";").strip())
+    return [x for x in segs if x], problems
+
+
+def fine_covers(text, n, written):
+    """The ruling numbers a `fine` in `text` accepts: every item of 1..n not already written and
+    not named by accept, reverse or talk about. [] when `text` holds no `fine`."""
+    if not re.search(r"(?i)\bfine\b", text):
+        return []
+    named = {int(x) for _k, nums in re.findall(ANSWER_NAMED, text, re.I) for x in re.findall(r"\d+", nums)}
+    return [k for k in range(1, n + 1) if k not in written and k not in named]
 
 
 def cmd_answer(sub, a):
@@ -3328,11 +3378,9 @@ def cmd_answer(sub, a):
     drafts = drafted_runs(prog)
     by_slug = {r["slug"]: (b, d) for r, b, d in drafts}
     known = [r["slug"] for r in prog["runs"]]
-    problems, answers = [], {}
-    for seg in re.split(r"[\n;]", a["line"]):
-        seg = seg.strip()
-        if not seg:
-            continue
+    segs, problems = answer_segments(a["line"], known)
+    answers, covers = {}, {}
+    for seg in segs:
         m = re.match(r"^(%s)\s*:\s*(.*)$" % SLUG_RE, seg)
         if m and m.group(1).lower() not in ANSWER_WORDS:
             slug, text = m.group(1), m.group(2).strip()
@@ -3360,7 +3408,11 @@ def cmd_answer(sub, a):
         for num in dict.fromkeys(re.findall(r"\bQ(\d+)\b", text, re.I)):
             problems.append("%s: Q%s names an ask, not a ruling; use the ruling's own number "
                             "inside the brief (1..%d)" % (slug, num, n))
-        for kind, nums in re.findall(r"\b(accept|reverse|talk about)\b\s+(\d+(?:\s*,\s*\d+)*)", text):
+        if re.search(r"(?i)\b(?:not|n't|never)\s+fine\b", text):
+            problems.append("%s: %r negates 'fine'; a 'fine' there would accept every item not "
+                            "named, so ask the owner to reword it" % (slug, text))
+        covers[slug] = fine_covers(text, n, b["written"])
+        for kind, nums in re.findall(ANSWER_NAMED, text):
             for num in re.findall(r"\d+", nums):
                 k = int(num)
                 if not 1 <= k <= n:
@@ -3376,8 +3428,11 @@ def cmd_answer(sub, a):
     lim = limits(prog, effective_board(prog), prog["fleet"], take_readings(prog, a["program"]))
     for run, b, d in drafts:
         if run["slug"] in answers:
-            print("answer %s | draft: %s | line: %s%s" % (run["slug"], d["draft"], answers[run["slug"]],
-                                                          model_suffix(lim, "judgment")))
+            fine = covers.get(run["slug"])
+            print("answer %s | draft: %s | line: %s%s%s" % (
+                run["slug"], d["draft"], answers[run["slug"]],
+                " | fine accepts: %s" % ", ".join(str(k) for k in fine) if fine else "",
+                model_suffix(lim, "judgment")))
         else:
             print("unanswered %s" % run["slug"])
     return 0

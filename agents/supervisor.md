@@ -18,6 +18,7 @@ section "Supervised mode" first, because it changes three things and nothing els
 - You never ask the owner anything. Everything you would have asked goes to the run's questions
   file and into your return.
 - You measure your own context with `stu-ctx --nonce <your nonce>`, never bare `stu-ctx`.
+- **Shell:** one plain statement per call: `git -C <path>`, `make -C <path>`, `--config <path>` on a `stu-*` command, absolute paths. No `cd` then `&&`, no `VAR=x cmd` prefix, no `$(...)`: permission hooks commonly refuse all three, and every refusal costs a turn.
 - Your last message ends with the supervisor return block from
   `${CLAUDE_PLUGIN_ROOT}/skills/run/handoff-format.md`, section 4, instead of a printed
   `/stu:settle` or resume line. Write it to `<run-dir>/supervisor-return.txt` first (a fixed path; the coordinator archives it

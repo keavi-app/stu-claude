@@ -191,14 +191,13 @@ through step 4 itself. The interactive one-question-at-a-time path above stays t
    (`${CLAUDE_PLUGIN_ROOT}/skills/run/handoff-format.md`, "The settler return"); save it to a file
    and run `stu-run-check --settler-return <file>`.
 2. Show the owner its `BRIEF:` block as it is. The owner answers in a line: `fine`, `accept 2`,
-   `reverse 2, 5` or `talk about 3`, combinable. Bare `fine` covers only unflagged items and items
-   flagged only `owner-only`; an item flagged `reversal` or `sc2-candidate`, or whose verifier
-   verdict is not `HOLDS`, is marked in the brief as needing an explicit `accept <n>`, except an
-   `[owner-answered]` item
-   (a design verdict the owner already gave), which needs none and is always written.
+   `reverse 2, 5` or `talk about 3`, combinable. `fine` accepts every item the line does not
+   otherwise name, flags and verifier verdicts included: the brief shows them on each item's line
+   for the owner to read first. An `[owner-answered]` item (a design verdict the owner already
+   gave) is always written unless the line reverses it or asks to talk about it.
 3. Dispatch `stu:settler` with `MODE: write`, the draft path from the return, and the owner's line
-   verbatim. It performs step 5a only, and an item that needs an explicit `accept <n>`
-   and did not get one stays unanswered (UNANSWERED).
+   verbatim. It performs step 5a only; with no `fine` in the line, an item the line does not
+   name stays unanswered (UNANSWERED).
 4. Each `SCOREBOARD-TODO:` line it returns is one of `unpark <id>`, `drop <id>` or
    `add <id> — <one line>`. A hand-run settle session applies them itself, under 5b. A fleet
    coordinator applies them with `stu-fleet board settled`, which also writes `Run state:`
