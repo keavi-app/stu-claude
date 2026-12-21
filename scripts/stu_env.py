@@ -208,7 +208,8 @@ def _config_checkout(cpath):
     names its main checkout), else None. A one-repo config there describes that repo wherever
     the command runs from: naming it from another repo's directory (STU_CONFIG or --config)
     once resolved the other repo under this config, with no error."""
-    if not cpath or os.path.basename(os.path.dirname(cpath)) != ".claude":
+    if not cpath or os.path.basename(cpath) != "stu.md" or \
+            os.path.basename(os.path.dirname(cpath)) != ".claude":
         return None
     d = os.path.realpath(os.path.dirname(os.path.dirname(cpath)))
     if d == os.path.realpath(_ex("~")):

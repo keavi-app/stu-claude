@@ -165,6 +165,9 @@ def test_flat_config_belongs_to_its_own_checkout():
         # no checkout: those keep the cwd's repo
         sub = os.path.join(alpha, "pkg", ".claude", "stu.md")
         write(sub, "---\nowner: o\n---\n")
+        other = os.path.join(alpha, ".claude", "other.md")
+        write(other, "---\nowner: o\n---\n")
+        check("only stu.md in .claude names a checkout", parse(run(beta, env, "--config", other)[1]).get("MAIN_CHECKOUT"), beta)
         check("a subdirectory's .claude names no checkout", parse(run(beta, env, "--config", sub)[1]).get("MAIN_CHECKOUT"), beta)
         sh(home, "git", "init", "-q")
         dot = os.path.join(home, ".claude", "stu.md")
