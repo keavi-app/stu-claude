@@ -210,10 +210,14 @@ def _config_checkout(cpath):
     once resolved the other repo under this config, with no error."""
     if not cpath or os.path.basename(os.path.dirname(cpath)) != ".claude":
         return None
+    d = os.path.realpath(os.path.dirname(os.path.dirname(cpath)))
+    if d == os.path.realpath(_ex("~")):
+        return None  # ~/.claude is Claude's own directory, even when ~ is a dotfiles repo
     try:
-        return _locate(os.path.dirname(os.path.dirname(cpath)))[1]
+        top, main = _locate(d)
     except NotInRepo:
         return None
+    return main if top == d else None  # only a checkout's own top level, never a subdirectory
 
 
 def _locate(cwd):
@@ -877,7 +881,8 @@ def _resolve(cwd, require_config, repo, forge_lookup, full):
         "MAIN_CHECKOUT": row_path,
         "REPO_ROOT": top if (top and belongs) else row_path,
         "PROJECT": project,
-        "OWNER": fm.get("owner") or _git(top or row_path, "config", "user.name"),
+        "OWNER": fm.get("owner") or _git(top if (top and belongs) else row_path, "config",
+                                         "user.name"),
         "PROJECT_GUIDE": guide,
         "RUN_HOME": _ex(fm["run_home"]) if fm.get("run_home")
         else os.path.join(_ex("~/.stu"), project),

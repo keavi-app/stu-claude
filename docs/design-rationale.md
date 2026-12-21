@@ -1073,3 +1073,7 @@ repo from the current directory and named the config after the wrong project. Wi
 config's settings, with no error. A config at `<checkout>/.claude/stu.md` now resolves to that
 checkout (a worktree's copy to its main checkout). A config outside any checkout carries no
 such evidence, so it still takes the current repo.
+Only a `.claude/` directly in a checkout's top level counts: one in a subdirectory, or the
+home directory's own `~/.claude` (even when the home directory is a dotfiles repo), names no
+checkout. When the config's `owner` is blank, OWNER comes from that checkout's git config too,
+not from the current repo's.

@@ -142,6 +142,12 @@ def test_flat_config_belongs_to_its_own_checkout():
                 rc, out, err = run(cwd, e, "--repo", "octo-alpha", *args)
                 check("from %s via %s: --repo names it" % (where, how), (rc, parse(out).get("REPO_NAME")),
                       (0, "octo-alpha"))
+        # a blank owner comes from the config's own checkout, not the cwd's repo
+        write(cfg, "---\n---\n\n## notes\nalpha notes\n")
+        sh(alpha, "git", "config", "user.name", "Alpha Owner")
+        sh(beta, "git", "config", "user.name", "Beta Owner")
+        check("a blank owner is the config checkout's git user", parse(run(beta, env, "--config", cfg)[1]).get("OWNER"),
+              "Alpha Owner")
         rc, out, err = run(beta, env, "section", "notes", "--config", cfg)
         check("a section comes from the named config", (rc, out), (0, "alpha notes\n"))
         # a worktree's copy of the config still names the main checkout
@@ -155,6 +161,15 @@ def test_flat_config_belongs_to_its_own_checkout():
         v = parse(run(wt, env, "--config", cfg)[1])
         check("inside its own worktree, REPO_ROOT is the worktree", (v.get("MAIN_CHECKOUT"), v.get("REPO_ROOT")),
               (alpha, wt))
+        # a .claude/ in a subdirectory of a checkout, or in a home directory that is a repo, names
+        # no checkout: those keep the cwd's repo
+        sub = os.path.join(alpha, "pkg", ".claude", "stu.md")
+        write(sub, "---\nowner: o\n---\n")
+        check("a subdirectory's .claude names no checkout", parse(run(beta, env, "--config", sub)[1]).get("MAIN_CHECKOUT"), beta)
+        sh(home, "git", "init", "-q")
+        dot = os.path.join(home, ".claude", "stu.md")
+        write(dot, "---\nowner: o\n---\n")
+        check("~/.claude names no checkout, even when ~ is a repo", parse(run(beta, env, "--config", dot)[1]).get("MAIN_CHECKOUT"), beta)
         # a config outside any checkout still takes the cwd's repo, as before
         loose = os.path.join(tmp, "loose", "stu.md")
         write(loose, "---\nowner: o\n---\n")
