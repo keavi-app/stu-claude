@@ -210,6 +210,19 @@ def test_default_path_is_run_home():
         check("default-path claim exits 0", p.returncode, 0)
         check("claims land under RUN_HOME/runs",
               os.path.exists(os.path.join(home, "runs", "claims.tsv")), True)
+        # --config is the flag form of the STU_CONFIG prefix
+        cfg2 = os.path.join(d, "stu2.md")
+        home2 = os.path.join(d, "home2")
+        with open(cfg2, "w") as fh:
+            fh.write("---\nrun_home: %s\ngithub_repo: o/r\n---\n" % home2)
+        e2 = {k: v for k, v in e.items() if k != "STU_CONFIG"}
+        p = subprocess.run([sys.executable, SCRIPT, "--config", cfg2, "claim", "8", "r1", "s"], cwd=repo,
+                           env=e2, capture_output=True, text=True)
+        check("--config claim lands under that config's RUN_HOME", (
+            p.returncode, os.path.exists(os.path.join(home2, "runs", "claims.tsv"))), (0, True))
+        p = subprocess.run([sys.executable, SCRIPT, "claim", "9", "r1", "s", "--config"], cwd=repo,
+                           env=e2, capture_output=True, text=True)
+        check("--config with no path is an error", p.returncode, 2)
 
 
 def test_hold_survives_release():

@@ -1953,10 +1953,18 @@ def test_brief_and_answer():
     rc, out, err = pfleet("answer", PROG, "--line", "alpha: accept 1, 2, 3, fine")
     check("a fine with every item named accepts nothing more", (rc, out[0]), (
         0, "answer alpha | draft: /runs/a/draft.md | line: accept 1, 2, 3, fine"))
-    rc, out, err = pfleet("answer", PROG, "--line", "alpha: that is not fine")
-    check("a negated fine is refused", (rc, any("negates 'fine'" in x for x in out)), (1, True))
-    check("fine_covers skips written items", stu_fleet.fine_covers("fine", 4, [2]), [1, 3, 4])
-    check("fine_covers needs the word", stu_fleet.fine_covers("refined 2", 3, []), [])
+    for line in ("alpha: that is not fine", "alpha: the label isn't fine, reverse 2",
+                 "alpha: accept 2, the label is fine for now", "alpha: reverse 2 (fine by me otherwise)",
+                 "alpha: not really fine"):
+        rc, out, err = pfleet("answer", PROG, "--line", line)
+        check("a fine inside other words is refused: %s" % line, (rc, any("uses 'fine' inside other words" in x for x in out)),
+              (1, True))
+    fc = stu_fleet.fine_covers
+    check("fine_covers skips written items", fc("fine", 4, [2]), [1, 3, 4])
+    check("fine_covers needs the word", fc("refined 2", 3, []), [])
+    for text in ("fine", "Fine.", "reverse 2, otherwise fine", "talk about 3; the rest is fine",
+                 "accept 1 | fine", "reverse 2. Everything else is fine", "all fine", "reverse 2 and the rest fine"):
+        check("a fine clause: %s" % text, bool(fc(text, 3, [])), True)
     rc, out, err = pfleet("answer", PROG, "--line", "alpha: accept 2")
     check("an unanswered run is reported", (rc, out), (0, ["answer alpha | draft: /runs/a/draft.md | line: accept 2", "unanswered beta"]))
     check("beta has 2 rulings", pfleet("answer", PROG, "--line", "alpha: fine; beta: accept 3")[1][:1],

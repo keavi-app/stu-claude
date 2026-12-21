@@ -481,15 +481,21 @@ class Ctx:
 
 def make_writable(root):
     """`chmod -R u+w root`: add owner write to `root` and every file and directory under it. A
-    symlink is never followed or changed, so nothing outside the tree is touched. Best effort: an
+    symlink is never followed or changed (nor a `root` that is one), and a file with more than one
+    hard link is left alone, since its other names may lie outside the tree. Best effort: an
     entry it cannot change is left for the retried removal to report."""
     def fix(p):
         try:
             st = os.lstat(p)
-            if not stat.S_ISLNK(st.st_mode) and not st.st_mode & stat.S_IWUSR:
-                os.chmod(p, stat.S_IMODE(st.st_mode) | stat.S_IWUSR)
+            if stat.S_ISLNK(st.st_mode) or st.st_mode & stat.S_IWUSR:
+                return
+            if not stat.S_ISDIR(st.st_mode) and st.st_nlink > 1:
+                return
+            os.chmod(p, stat.S_IMODE(st.st_mode) | stat.S_IWUSR)
         except OSError:
             pass
+    if os.path.islink(root):
+        return
     fix(root)
     for d, dirs, files in os.walk(root, followlinks=False):
         for name in dirs + files:

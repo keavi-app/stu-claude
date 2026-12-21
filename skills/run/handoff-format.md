@@ -333,9 +333,12 @@ owner's call, and a split would free the children while the question is open. `s
 after the fact: it cannot undo an arming, so the rule is the orchestrator's to keep.
 
 **The answer line shape the checker reads:** `- <id>[, <id> ...] — <question>: <answer>`, or
-`- <id>[, <id> ...]: <answer>`. The ids before the first ` — ` or `:` are the units it answers,
+`- <id>[, <id> ...]: <answer>`. The ids before the first separator are the units it answers,
 every one of them; for a unit with more than one entry the line must also quote that entry's
-question.
+question. A separator is a spaced dash (` — `, ` – ` or ` -- `) or a colon followed by
+whitespace, `*`, a backtick or the line's end; a colon inside a token is part of the id, so
+`- lib:some-slug: yes` answers `lib:some-slug`. A number id may also end at a bare colon
+(`- app#42:yes`).
 
 `/stu:settle` reads the `Why it is the owner's:` row to order the walk-through and the
 `Recommendation:` line to offer the one-word answer, so both are required.

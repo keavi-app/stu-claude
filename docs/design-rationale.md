@@ -1040,7 +1040,10 @@ asked for.
   unanswered, and a second settler write was needed for rulings the owner had meant to accept.
   The flags and verifier verdicts still show on each item's line, which is where the owner reads
   them before answering. `answer` lists the items a `fine` covers (`fine accepts: ...`) so the
-  settler writes a list instead of deriving one, and a negated `fine` ("not fine") is refused.
+  settler writes a list instead of deriving one. Because the script now decides what `fine`
+  accepts, `fine` counts only as its own clause (`fine`, `otherwise fine`, `the rest is fine`);
+  the word anywhere else (`the label isn't fine`, `fine by me`) is refused, so prose can never
+  accept rulings the owner did not mean to.
 - **Agent commands are single statements.** Skill and agent text told agents to run
   `STU_CONFIG=<path> stu-...`, `NAME=$(...)` and similar forms. Permission hooks commonly refuse
   an env prefix, command substitution and `cd ... &&`, and across two fleets about 1,000 agent
@@ -1052,8 +1055,9 @@ asked for.
   module cache) failed every removal with "Permission denied". Git unregisters the worktree
   before it deletes the files, so after one failure the tree is no longer a worktree and no retry
   can remove it. The sweep and `stu-verify` therefore add `u+w` to that worktree's own entries
-  (never following a symlink) before removing it, and retry once on another "Permission
-  denied".
+  before removing it, and retry once on another "Permission denied". A symlink is never followed
+  and a file with more than one hard link is left alone, since its other names may lie outside
+  the tree.
 - **A STALE check leaves a comment on the issue.** A verifier found an issue already fixed, the
   run ended as not started, and nothing was said on the issue. `board checked` now prints
   `comment: issue #<n> | evidence: <file>` and the coordinator posts the evidence there. It never

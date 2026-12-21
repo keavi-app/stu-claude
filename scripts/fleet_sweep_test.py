@@ -293,6 +293,17 @@ def test_disposable_and_process():
     ctx, st, lines = run_sweep(r, [row], {num: f}, disposable=fs.disposable_names("cache2"))
     check("a worktree holding read-only files is removed", survives(wt), False)
     check("a symlink's target outside the worktree keeps its mode", oct(os.stat(outside).st_mode & 0o777), "0o444")
+    tree = os.path.join(TMP, "hardlink-%d" % SEQ[0])
+    os.makedirs(tree)
+    shared = os.path.join(TMP, "shared-%d" % SEQ[0])
+    write(shared, "s")
+    os.chmod(shared, 0o444)
+    os.link(shared, os.path.join(tree, "same"))
+    link_root = os.path.join(TMP, "linkroot-%d" % SEQ[0])
+    os.symlink(TMP, link_root)
+    fs.make_writable(tree)
+    fs.make_writable(link_root)
+    check("a hard-linked file keeps its mode", oct(os.stat(shared).st_mode & 0o777), "0o444")
     calls = []
 
     def flaky(p):

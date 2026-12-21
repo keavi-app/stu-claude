@@ -87,7 +87,8 @@ Input: the draft file path and the owner's answer line **verbatim**: `fine`, `ac
 **What "fine" covers.** `fine` accepts every item the answer line does not otherwise name with
 `accept`, `reverse` or `talk about`, whatever its flags or verifier verdict. A fleet dispatch also
 carries `fine accepts: <n>, ...`, the script's own list of those items: write exactly that list as
-accepted. An answer with no `fine` accepts only what it names; every other item stays unanswered
+accepted. `fine` counts only as its own clause (`fine`, `otherwise fine`, `the rest is fine`);
+the word inside other prose (`the label isn't fine`) is not a `fine`. An answer with no `fine` accepts only what it names; every other item stays unanswered
 (listed in UNANSWERED, said so in the summary). `accept n` accepts that ruling as drafted. An
 `[owner-answered]` item is always written, whatever else the answer line says, unless it names
 that item with `reverse` or `talk about`.

@@ -975,8 +975,12 @@ ARMING_FIELDS = ("CLOSED_IDS", "MERGED_IDS", "READY_IDS", "PASSED_IDS", "HUMAN_M
 _Q_SPLIT = re.compile(r"\s+(?:—|–|--|-)\s+")
 _Q_ROW = re.compile(r"(?i)Why it is the owner(?:'|’)s\**\s*:\s*\**\s*rows?\s+([0-9][0-9 ,and&/-]*)")
 _ID_TOKEN = re.compile(r"[^\s,;()\[\]`*]+")
-# Where the id list of an answer line ends. A bare `:` would cut `lib:some-slug` to `lib`.
-ANSWER_LEAD_END = re.compile(r"\s+(?:\u2014|\u2013|--)\s+|:(?=\s|$)")
+# Where the id list of an answer line ends. A bare `:` would cut `lib:some-slug` to `lib`; a
+# colon before whitespace, markup (`**app#42:**`) or the end does end it.
+ANSWER_LEAD_END = re.compile(r"\s+(?:\u2014|\u2013|--)\s+|:(?=[\s*`]|$)")
+# A number id (`42`, `#42`, `app#42`) holds no colon, so a colon right after one ends the list
+# even with no space (`- app#42:yes`).
+ANSWER_NUM_COLON = re.compile(r"((?:^|[\s,*`])(?:[A-Za-z0-9][A-Za-z0-9._-]*)?#?[0-9]+):(?=\S)")
 
 
 def questions_path(objective_path):
@@ -1025,13 +1029,15 @@ def answered(ident, question, n_for_unit, answers):
     """An entry is answered when an answer line `- <id>[, <id> ...] — <question>: <answer>` (or
     `- <ids>: <answer>`) names its unit among the ids before the first separator and either
     quotes its question or the unit has only this one entry. The separators are a spaced dash
-    (an em or en dash, or `--`) and a colon followed by whitespace or the line's end: a colon
-    inside a token is part of a qualified slug id (`lib:some-slug`), never the end of the list."""
+    (an em or en dash, or `--`) and a colon followed by whitespace, markup or the line's end: a
+    colon inside a token is part of a qualified slug id (`lib:some-slug`), never the end of the
+    list. A colon right after a number id (`app#42:yes`) also ends it."""
     for ln in answers:
         m = re.match(r"^\s*[-*]\s*(.*)$", ln)
         if not m:
             continue
-        lead = re.split(ANSWER_LEAD_END, m.group(1), maxsplit=1)[0]
+        lead = re.split(ANSWER_LEAD_END, ANSWER_NUM_COLON.sub(r"\1: ", m.group(1), count=1),
+                        maxsplit=1)[0]
         names = [t.strip("*#` ") for t in re.split(r"[,\s]+", lead) if t.strip("*#` ")]
         if ident in names and (n_for_unit == 1 or question in ln):
             return True

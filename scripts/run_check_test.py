@@ -1306,6 +1306,12 @@ def test_answer_line_ids():
         ("an id in the answer prose is not named", "app#7", ["- app#42: yes, and app#7 too"], False),
         ("an id after the dash is not named", "app#7", ["- app#42 \u2014 does app#7 wait?: no"], False),
         ("colon at the line's end", "app#42", ["- app#42:"], True),
+        ("bold id", "app#42", ["- **app#42:** yes"], True),
+        ("backticked id", "lib:some-slug", ["- `lib:some-slug`: yes"], True),
+        ("bold slug id", "lib:some-slug", ["- **lib:some-slug:** yes"], True),
+        ("number id, no space", "app#42", ["- app#42:yes"], True),
+        ("flat number id, no space", "42", ["- 42:yes"], True),
+        ("a slug ending in digits is whole", "lib:v2", ["- lib:v2: yes"], True),
     ]
     for name, ident, lines, want in cases:
         check("answer ids: " + name, a(ident, "Ship it?", 1, lines), want)

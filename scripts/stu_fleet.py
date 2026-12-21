@@ -235,12 +235,13 @@ drafts. `answer` (writes nothing but the limits log) splits `--line` into `<slug
 each newline and at each `;` followed by a run's own `<slug>:`, so a `;` in prose stays in it (a
 segment with no slug belongs to the only run with a draft); it prints `answer <slug>
 | draft: <DRAFT path> | line: <answer>` for each answered run, with ` | fine accepts: <n>, ...` after
-the line when it says `fine` (every item not written and not named by accept, reverse or talk
-about) and `unanswered <slug>` for each
+the line when it has a `fine` clause (every item not written and not named by accept, reverse
+or talk about) and `unanswered <slug>` for each
 drafted run left out, or exit 1 with `BLOCKED: <detail>` lines then `BLOCKED` for an unknown or
 draft-less slug, a slug twice, an accept, reverse or talk about number outside 1..RULINGS or
-already written, a negated `fine` ("not fine"), or a `; <word>:` whose word has a digit or a dash
-and names no run (a mistyped prefix). It does not interpret the answer further. With a `Models:` header it takes a
+already written, a `fine` that is not its own clause (`fine`, `otherwise fine`, `the rest is
+fine`; `isn't fine` or `fine by me` is refused), or a `; <word>:` whose word has a digit or a
+dash and names no run (a mistyped prefix). It does not interpret the answer further. With a `Models:` header it takes a
 fresh reading and each `answer` line ends `| model: <judgment model>`. An answer that says `accept`,
 `reverse` or `talk about` followed by `Q<n>` is BLOCKED: `Q<n>` is a report ask, not a run's item.
 
@@ -3360,10 +3361,34 @@ def answer_segments(line, slugs):
     return [x for x in segs if x], problems
 
 
+# `fine` counts only as its own clause: the whole answer, or a clause such as `otherwise fine`
+# or `the rest is fine`. Anywhere else (`the label isn't fine`, `fine by me`) `answer` refuses it,
+# since the script, not the settler, decides what a `fine` accepts.
+FINE_CLAUSE = re.compile(r"(?i)^(?:(?:and|but|so)\s+)?(?:(?:otherwise|else|the\s+rest|rest|"
+                         r"the\s+others|others|everything\s+else|all\s+else)(?:\s+(?:is|are))?"
+                         r"\s+)?(?:all\s+)?fine[.!]?$")
+
+
+def fine_clauses(text):
+    """-> (has a `fine` clause, has `fine` anywhere else). Clauses split at `,` `;` `|`, a
+    sentence's `. ` and a spaced `and` or `but`; accept, reverse and talk about clauses never hold
+    the word."""
+    clause = stray = False
+    for c in re.split(r"(?i)[,;|]|\.\s|\s+(?:and|but)\s+", text):
+        c = c.strip()
+        if not re.search(r"(?i)\bfine\b", c):
+            continue
+        if FINE_CLAUSE.match(c):
+            clause = True
+        else:
+            stray = True
+    return clause, stray
+
+
 def fine_covers(text, n, written):
-    """The ruling numbers a `fine` in `text` accepts: every item of 1..n not already written and
-    not named by accept, reverse or talk about. [] when `text` holds no `fine`."""
-    if not re.search(r"(?i)\bfine\b", text):
+    """The ruling numbers a `fine` clause in `text` accepts: every item of 1..n not already
+    written and not named by accept, reverse or talk about. [] when `text` has no such clause."""
+    if not fine_clauses(text)[0]:
         return []
     named = {int(x) for _k, nums in re.findall(ANSWER_NAMED, text, re.I) for x in re.findall(r"\d+", nums)}
     return [k for k in range(1, n + 1) if k not in written and k not in named]
@@ -3408,9 +3433,10 @@ def cmd_answer(sub, a):
         for num in dict.fromkeys(re.findall(r"\bQ(\d+)\b", text, re.I)):
             problems.append("%s: Q%s names an ask, not a ruling; use the ruling's own number "
                             "inside the brief (1..%d)" % (slug, num, n))
-        if re.search(r"(?i)\b(?:not|n't|never)\s+fine\b", text):
-            problems.append("%s: %r negates 'fine'; a 'fine' there would accept every item not "
-                            "named, so ask the owner to reword it" % (slug, text))
+        if fine_clauses(text)[1]:
+            problems.append("%s: %r uses 'fine' inside other words; 'fine' accepts every item not "
+                            "named only as its own clause ('fine', 'otherwise fine'), so ask the "
+                            "owner to reword it" % (slug, text))
         covers[slug] = fine_covers(text, n, b["written"])
         for kind, nums in re.findall(ANSWER_NAMED, text):
             for num in re.findall(r"\d+", nums):

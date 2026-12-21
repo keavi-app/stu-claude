@@ -27,9 +27,9 @@ Usage:
   stu-ledger promote REF --issue URL [--message M]   kata only
   stu-ledger keep REF --message M          kata only; counts reviews survived (KEPT)
 
-Every subcommand takes --repo (a family row, as for stu-env) and --backend, --inbox and
---kata-project to override the config (tests, and callers such as stu-ci-wait that resolve
-RUN_HOME themselves). Outside a git repository, with no --inbox, it exits 3 rather than guess.
+Every subcommand takes --config PATH (the stu config, as STU_CONFIG=PATH does), --repo (a family
+row, as for stu-env) and --backend, --inbox and --kata-project to override the config (tests,
+and callers such as stu-ci-wait that resolve RUN_HOME themselves). Outside a git repository, with no --inbox, it exits 3 rather than guess.
 
 In kata mode, a fallback file (a path ref in `list`) is reviewed like any entry: `drop` and
 `promote` move it to ledger-inbox/dropped/ or ledger-inbox/promoted/, and `keep` records it in
@@ -488,6 +488,7 @@ def parser():
     p = _Parser(prog="stu-ledger")
     common = _Parser(add_help=False)
     common.add_argument("--repo")
+    common.add_argument("--config")
     common.add_argument("--backend", choices=BACKENDS)
     common.add_argument("--inbox")
     common.add_argument("--kata-project")
@@ -532,6 +533,11 @@ def parser():
 def main(argv=None):
     try:
         args = parser().parse_args(argv)
+        if args.config is not None:
+            if not args.config:
+                raise Fail(EXIT_USAGE, "--config needs a config file path")
+            # the flag form of a STU_CONFIG=PATH prefix, which permission hooks often refuse
+            os.environ["STU_CONFIG"] = os.path.abspath(os.path.expanduser(args.config))
         backend, inbox, project = settings(args)
         return args.fn(args, backend, inbox, project)
     except Fail as e:
