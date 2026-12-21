@@ -203,6 +203,24 @@ def _slug(github, main):
     return "%s-%s" % (os.path.basename(main), h)
 
 
+def _config_checkout(cpath):
+    """The main checkout a config at `<checkout>/.claude/stu.md` belongs to (a worktree's copy
+    names its main checkout), else None. A one-repo config there describes that repo wherever
+    the command runs from: naming it from another repo's directory (STU_CONFIG or --config)
+    once resolved the other repo under this config, with no error."""
+    if not cpath or os.path.basename(cpath) != "stu.md" or \
+            os.path.basename(os.path.dirname(cpath)) != ".claude":
+        return None
+    d = os.path.realpath(os.path.dirname(os.path.dirname(cpath)))
+    if d == os.path.realpath(_ex("~")):
+        return None  # ~/.claude is Claude's own directory, even when ~ is a dotfiles repo
+    try:
+        top, main = _locate(d)
+    except NotInRepo:
+        return None
+    return main if top == d else None  # only a checkout's own top level, never a subdirectory
+
+
 def _locate(cwd):
     """-> (top, main checkout) realpaths. Raises NotInRepo."""
     top = _git(cwd, "rev-parse", "--show-toplevel")
@@ -734,10 +752,11 @@ def _resolve(cwd, require_config, repo, forge_lookup, full):
         r = dict(hit[0])
         row_path = r["path"]
     else:
-        if not main:
+        own = _config_checkout(cpath)
+        if not (own or main):
             raise NotInRepo("stu: not inside a git repository")
         r = dict(rows_[0])
-        row_path = main
+        row_path = own or main
     home = rows_[0]["name"] == r["name"] if table else True
     strict = table and len(rows_) >= 2
     remote = r.get("remote") or "origin"
@@ -760,7 +779,7 @@ def _resolve(cwd, require_config, repo, forge_lookup, full):
         else:
             project = _slug(rows_[0].get("slug", ""), rows_[0]["path"])
     else:
-        project = fm.get("project") or cfg.get("_cand") or _slug(slug, main)
+        project = fm.get("project") or cfg.get("_cand") or _slug(slug, row_path)
         name = project
         if repo and repo != project:
             raise ConfigError("stu: config error in %s: this is a one-repo config named "
@@ -861,9 +880,10 @@ def _resolve(cwd, require_config, repo, forge_lookup, full):
 
     out = {
         "MAIN_CHECKOUT": row_path,
-        "REPO_ROOT": top if (top and (belongs or not table)) else row_path,
+        "REPO_ROOT": top if (top and belongs) else row_path,
         "PROJECT": project,
-        "OWNER": fm.get("owner") or _git(top or row_path, "config", "user.name"),
+        "OWNER": fm.get("owner") or _git(top if (top and belongs) else row_path, "config",
+                                         "user.name"),
         "PROJECT_GUIDE": guide,
         "RUN_HOME": _ex(fm["run_home"]) if fm.get("run_home")
         else os.path.join(_ex("~/.stu"), project),

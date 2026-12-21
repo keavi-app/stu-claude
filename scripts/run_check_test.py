@@ -552,15 +552,24 @@ def test_exit_3():
         check("unparseable after cell", (rc, out), (3, []))
         rc, out, err = w.run(["--approved", "--objective", os.path.join(tmp, "missing")])
         check("--approved with no objective file", (rc, out), (3, []))
-        # A flat config run from outside its repo cannot be judged.
+        # A flat config in its repo's .claude/ names that repo, so it is judged from anywhere,
+        # exactly as from inside the repo. One kept outside any checkout names no repo: run from
+        # outside a repo, it cannot be judged.
     with tempfile.TemporaryDirectory() as tmp:
         w = World(tmp, flat=True)
         o = os.path.join(tmp, "o.md")
         r = os.path.join(tmp, "r.txt")
         write(o, objective([("1", "the thing", "x")], header="| ID | What | Res |"))
         write(r, ret(CLOSED_IDS="1"))
+        inside = w.run(["--objective", o, "--return", r])[:2]
         rc, out, err = w.run(["--objective", o, "--return", r], cwd=tmp)
-        check("flat config outside the repo", (rc, out), (3, []))
+        check("flat config in its checkout, run from outside the repo", (rc, out), inside)
+        check("and that judgement is a real one", inside, (0, ["1 CLOSED no-pr", "OK"]))
+        loose = os.path.join(tmp, "loose", "stu.md")
+        write(loose, open(w.cfg).read())
+        w.env["STU_CONFIG"] = loose
+        rc, out, err = w.run(["--objective", o, "--return", r], cwd=tmp)
+        check("flat config in no checkout, run from outside a repo", (rc, out), (3, []))
 
 
 def pr_at(w, pr, **kw):

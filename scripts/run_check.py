@@ -34,8 +34,8 @@ usage error; an unreadable or missing --objective / --return; an unparseable uni
 (class `table`); a bare ID in a family of two or more rows, or an ID whose `<repo>` prefix
 differs from its `repo` column (class `id-form`); an unknown repo or any stu-env error
 (`unknown-repo`, `config`); a forge or git failure (the `stu-forge` classes `auth`,
-`rate-limit`, `not-found`, `partial`, `forge`, ...); a flat config run from outside its repo
-(`config`). Evidence that merely disagrees (wrong sha, not an ancestor, a moved branch) is
+`rate-limit`, `not-found`, `partial`, `forge`, ...); a flat config that is not at a checkout's
+top-level `.claude/stu.md`, run from outside a repo (`config`). Evidence that merely disagrees (wrong sha, not an ancestor, a moved branch) is
 BLOCKED, not exit 3.
 
 ==== FORMAT BLOCK (Tasks 8a, 8b and 10a copy from here) =====================================
@@ -223,8 +223,10 @@ row uses native auto-merge). This tool does not read the claims file.
 
 ==== END FORMAT BLOCK ========================================================================
 
-Rows come from stu-env (`resolve(repo=<name>, forge_lookup=False)`), so a flat config must be
-run from inside its repo. Python 3.9, standard library only.
+Rows come from stu-env (`resolve(repo=<name>, forge_lookup=False)`). A flat config at
+`<checkout>/.claude/stu.md` (the checkout's top level) resolves to that checkout from any
+directory; any other flat config, a subdirectory's `.claude/` included, must be run from inside
+its repo. Python 3.9, standard library only.
 """
 import os
 import re

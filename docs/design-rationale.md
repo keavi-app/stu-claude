@@ -1062,3 +1062,18 @@ asked for.
   run ended as not started, and nothing was said on the issue. `board checked` now prints
   `comment: issue #<n> | evidence: <file>` and the coordinator posts the evidence there. It never
   closes the issue: that is the owner's call.
+
+## A one-repo config belongs to the checkout it sits in (0.2.39)
+
+A merge gate dispatched from a session working in one project was given another repo's
+one-repo config (`STU_CONFIG=<other checkout>/.claude/stu.md`). Its first call,
+`stu-env --repo <that repo>`, was refused: a flat config has no `path:`, so `stu-env` took the
+repo from the current directory and named the config after the wrong project. Without
+`--repo`, the same call would have printed the wrong checkout, slug and project under the right
+config's settings, with no error. A config at `<checkout>/.claude/stu.md` now resolves to that
+checkout (a worktree's copy to its main checkout). A config outside any checkout carries no
+such evidence, so it still takes the current repo.
+Only a `.claude/` directly in a checkout's top level counts: one in a subdirectory, or the
+home directory's own `~/.claude` (even when the home directory is a dotfiles repo), names no
+checkout. When the config's `owner` is blank, OWNER comes from that checkout's git config too,
+not from the current repo's.
