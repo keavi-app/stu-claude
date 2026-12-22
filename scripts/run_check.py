@@ -26,6 +26,13 @@
       Validates the "Supervisor return" block a supervised `/stu:run` ends with (no objective
       needed). One `<KEY> BLOCKED <code>: <detail>` line per bad field, then `OK` (exit 0) or
       `BLOCKED` (exit 1). An unreadable PATH is exit 3.
+  stu-run-check --restate-premise HANDOFF --return PATH
+      The one mode that writes. Replaces the claim on HANDOFF's one `PREMISE:` line (its wrapped
+      lines included) with the `PREMISE_CLAIM:` in the restate return at PATH, after copying the
+      handoff to `HANDOFF.orig` (`.orig.2`, ... if taken; an original is never overwritten).
+      Prints `PREMISE RESTATED original: <path>` then `OK`, or `PREMISE BLOCKED <code>: <detail>`
+      then `BLOCKED` with the handoff untouched. It never prints the handoff's text: the
+      supervisor that runs it may not read one.
 
 Exit 3 (the tool cannot judge): NOTHING goes to stdout and one line
 `stu-run-check: <class>: <detail>` goes to stderr. Every terminal line ever printed is
@@ -230,6 +237,7 @@ its repo. Python 3.9, standard library only.
 """
 import os
 import re
+import shutil
 import subprocess
 import sys
 
@@ -1169,6 +1177,60 @@ def check_supervisor_return(text):
     return bad
 
 
+_PREMISE = re.compile(r"^(\s*(?:[-*]\s+)?\**PREMISE:\**[ \t]*)(.*?)[ \t]*(\r?\n?)$")
+# What ends a wrapped claim: a blank line, the next `KEY:` field, a heading, a list item, a fence.
+_CLAIM_END = re.compile(r"^\s*(?:$|\**[A-Z][A-Z _-]*:|#|[-*]\s|```)")
+
+
+def restate_premise(handoff, return_path):
+    claim = parse_return(read_text(return_path, "restate return")).get("PREMISE_CLAIM", "")
+    # os.replace would swap a symlink for a plain file, so write where it points.
+    path = os.path.realpath(handoff) if os.path.islink(handoff) else handoff
+    try:
+        with open(path, encoding="utf-8", newline="") as f:
+            lines = f.read().splitlines(keepends=True)
+    except (OSError, UnicodeDecodeError) as e:
+        raise ToolError("unreadable", "cannot read handoff %s: %s" % (handoff, e))
+    if not claim or claim.upper() == "NONE":
+        return ["PREMISE BLOCKED no-claim: the return has no PREMISE_CLAIM"], True
+    at = [i for i, ln in enumerate(lines) if _PREMISE.match(ln)]
+    if len(at) != 1:
+        return ["PREMISE BLOCKED premise-lines: the handoff has %d PREMISE: lines, not one"
+                % len(at)], True
+    start = at[0]
+    end = start + 1
+    while end < len(lines) and not _CLAIM_END.match(lines[end]):
+        end += 1
+    label, first, eol = _PREMISE.match(lines[start]).groups()
+    if " ".join([first] + [ln.strip() for ln in lines[start + 1:end]]).strip() == claim:
+        return ["PREMISE BLOCKED unchanged: the restated claim is the one already there"], True
+    lines[start:end] = [label + claim + eol]
+    tmp = "%s.tmp.%d" % (path, os.getpid())
+    try:
+        n = 1
+        while True:
+            orig = path + ".orig" + ("" if n == 1 else ".%d" % n)
+            try:
+                os.close(os.open(orig, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+                break
+            except FileExistsError:
+                n += 1
+        shutil.copy2(path, orig)
+        shutil.copy2(path, tmp)
+        with open(tmp, "w", encoding="utf-8", newline="") as f:
+            f.write("".join(lines))
+        os.replace(tmp, path)
+    except OSError as e:
+        raise ToolError("unwritable", "cannot restate %s: %s" % (handoff, e))
+    return ["PREMISE RESTATED original: %s" % orig], False
+
+
+def run_restate_premise(argv):
+    if len(argv) != 4 or argv[2] != "--return":
+        raise ToolError("usage", "usage: stu-run-check --restate-premise HANDOFF --return PATH")
+    return restate_premise(argv[1], argv[3])
+
+
 def parse_args(argv):
     a = {"approved": False}
     i = 0
@@ -1347,6 +1409,12 @@ def main(argv):
             raise ToolError("usage", str(e))
         if argv and argv[0] in ("--groomer-return", "--designer-return"):
             lines, blocked = run_judgment_return(argv)
+            for ln in lines:
+                print(ln)
+            print("BLOCKED" if blocked else "OK")
+            return 1 if blocked else 0
+        if argv and argv[0] == "--restate-premise":
+            lines, blocked = run_restate_premise(argv)
             for ln in lines:
                 print(ln)
             print("BLOCKED" if blocked else "OK")

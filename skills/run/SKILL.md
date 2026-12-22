@@ -172,6 +172,8 @@ before anything is dispatched: a unit whose `after:` names a predecessor in anot
    design-rationale.md, "Resume never reconstructs the scoreboard".
 3. Dispatch the premise check: you do not hold the inherited claim (the `PREMISE:` line of a
    handoff you may not open), so dispatch `stu:verifier` with the handoff path to read it itself.
+   You hold no agent ID for that claim's author, so a `VACUOUS` here goes to "Restating a premise
+   whose author is gone", below, never straight to a stop.
 4. **Approvals first.** Before the tests below, run `stu-run-check --config <CONFIG_PATH>
    --objective <objective path> --approved`, from the home row's checkout. It prints `<id> APPROVED
    <sha>` for each `Awaiting approval:` entry whose id and exact sha the owner approved
@@ -819,8 +821,42 @@ restate repair.
 Run every check again on the repaired return, all five and the premise check. **Any failure,
 including a second `VACUOUS`, stops exactly as today**: a schema or check-4 defect still wrong is
 `BLOCKED`, a repeated premise problem stops on condition 9. If `SendMessage` itself fails (agent
-unreachable), stop as today. **No counter spans cycles:** each cycle's return gets one repair
+unreachable), stop as today, except when (c) is the return's only defect: that goes to
+"Restating a premise whose author is gone", next. **No counter spans cycles:** each cycle's return gets one repair
 request, a later cycle is judged fresh.
+
+#### Restating a premise whose author is gone
+
+A `VACUOUS` claim is repaired by whoever wrote it. On a resume you hold no agent ID for that
+author, and mid-run the `SendMessage` can fail. In both cases, if this cycle's repair is unspent,
+the repair is a fresh orchestrator instead (it spends the repair; a failed send does not):
+
+1. Dispatch one `stu:orchestrator`, on the model "Routing" gives this resume, whose prompt is the
+   usual header lines with the `VACUOUS` stamp. Leave out any replacement claim the verifier
+   suggested: it judges the new claim, so it does not choose it:
+
+   ```
+   SUPERVISED: /stu:run cycle <n> — premise VACUOUS: <the verifier's reason, without any suggested claim>
+   STU-NONCE: <nonce>
+   HANDOFF: <absolute path>
+   ```
+
+   It reads the handoff, does no other work, edits nothing and returns one line, `PREMISE_CLAIM:
+   <claim>`. This is not a cycle: the return checks do not run on it, and neither the cycle cap nor
+   any counter moves. Arm the usual deadline timer.
+2. Write that return to a file. Dispatch `stu:verifier` on the new claim, with the handoff path as
+   always.
+3. `HOLDS`, `STALE` or `PARTIAL`: run `stu-run-check --restate-premise <handoff> --return <that
+   file>`. It replaces the handoff's `PREMISE:` claim and keeps the original beside it as
+   `<handoff>.orig`; you still never open either. On `OK`, dispatch the cycle with a fresh
+   orchestrator, stamped with the new verdict, and put the original's path in your next handoff
+   append.
+
+Anything else stops on condition 9, with the handoff unchanged: no `PREMISE_CLAIM` line, the timer
+firing first, a second `VACUOUS`, a `WRONG` with or without its line, or a `BLOCKED` or missing
+terminal line from the command. `UNVERIFIED` is **BLOCKED** as in the premise-check table. You
+never write or suggest the claim yourself. Why: design-rationale.md, "A premise whose author is
+gone".
 
 **A malformed schema, after its one repair, is BLOCKED, never success.** That includes an
 off-schema `STATUS`: `PARKED` in particular is **not** legal, earns the repair like any other
@@ -981,7 +1017,7 @@ Every verdict needs a branch — one you have no rule for resolves toward contin
 | `HOLDS` | Dispatch the next orchestrator. |
 | `STALE` | Dispatch, carrying the correction verbatim. |
 | `PARTIAL` | Dispatch, carrying its enumeration verbatim; next cycle works the narrowed scope. |
-| `VACUOUS` | One repair request ("One repair request, then fail closed", above): the orchestrator restates `PREMISE_CLAIM`; you re-dispatch the verifier on the new claim. A second `VACUOUS`, or a `WRONG`, stops on condition 9. |
+| `VACUOUS` | One repair request ("One repair request, then fail closed", above): the orchestrator restates `PREMISE_CLAIM`; you re-dispatch the verifier on the new claim. Author unreachable, as on every resume: "Restating a premise whose author is gone", above. A second `VACUOUS`, or a `WRONG`, stops on condition 9. |
 | `WRONG` | With the `load-bearing because` line ([verifier.md](../../agents/verifier.md), Return contract): **stop**, condition 9. Without it the verdict is invalid: repair (e) ("One repair request", above), re-dispatching the verifier once on the same claim, quoting that rule. |
 | `UNVERIFIED` | **BLOCKED.** An unsettled premise has not been shown to hold. The verifier names what would settle it; that goes to the owner. |
 
@@ -1016,7 +1052,8 @@ Every orchestrator dispatch also carries its handoff on its own line, after the 
 `HANDOFF: <absolute path>`, or `HANDOFF: NONE` in a fresh run's cycle 1. The seat record reads it
 (and `briefs/` beside the handoff's directory) to tell a groomed resume from one with no brief.
 
-`NONE` is legal for exactly one dispatch: a fresh run's cycle 1. `WRONG` (with its line) and
+`VACUOUS` is the one other legal verdict, only on a restate dispatch ("Restating a premise whose
+author is gone", above). `NONE` is legal for exactly one dispatch: a fresh run's cycle 1. `WRONG` (with its line) and
 `UNVERIFIED` never reach this line (both stop the run). The orchestrator's mirror rule lives in
 `${CLAUDE_PLUGIN_ROOT}/agents/orchestrator.md`.
 
@@ -1132,6 +1169,7 @@ BLOCKED: condition <n> — <the specific thing>
    the review tool. Without evidence there is no work to report, only activity.
 9. **The inherited premise verified `WRONG` with its load-bearing line — checked, false, and the
    next step depends on it**, or a `VACUOUS` or line-less `WRONG` survived, or arose after, the cycle's one repair
+   (a restate by a fresh orchestrator included)
    (premise-check table).
 10. **The cycle cap is exhausted.**
 11. **The run's durable state is missing or incomplete** — no objective file, or a `## Scoreboard`

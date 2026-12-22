@@ -119,6 +119,15 @@ check_set "the base-branch reading rule is in the verifier and the scout" "$(pri
 missing=$(need skills/run/SKILL.md 'Relay: your background agent' 'never count the relay as the cycle'
   need agents/orchestrator.md 'Relay: your background agent')
 check_set "nested completions are relayed to the orchestrator" "$missing"
+# A VACUOUS premise whose author cannot be reached is restated by a fresh orchestrator, not a stop:
+# the supervisor dispatches with the VACUOUS stamp, the orchestrator knows that stamp and its
+# one-line return, and both writers' instructions forbid the claim that causes it (completed work).
+missing=$(need skills/run/SKILL.md '#### Restating a premise whose author is gone' \
+    'premise VACUOUS:' 'stu-run-check --restate-premise'
+  need agents/orchestrator.md '<HOLDS|STALE|PARTIAL|VACUOUS|NONE>' '**`VACUOUS`** -> a restate dispatch' \
+    'never the work this cycle completed'
+  need skills/run/handoff-format.md 'never the work this cycle completed')
+check_set "a vacuous premise with no reachable author is restated" "$missing"
 # Check 5's "Parked only" carve-out (a cycle whose remaining units are all parked is not
 # non-convergence) is named in the run skill and in the handoff format's counter text.
 missing=$(need skills/run/SKILL.md '**Parked only.**' 'with six carve-outs' 'as **0** for it'
