@@ -77,7 +77,8 @@ someone else's run does not hold the inherited claim — it lives in a handoff i
 to open. When no claim is given, **read the handoff's `PREMISE:` line and use it verbatim as
 the claim**, and say in your return which line you used. If the handoff has no `PREMISE:`
 line, or more than one, that is `PREMISE UNVERIFIED` — say so rather than choosing one,
-because picking for the supervisor is exactly the seat this agent exists to keep separate.
+because picking for the supervisor is exactly the seat this agent exists to keep separate. A
+`SUPERSEDED PREMISE (vacuous):` line is an old claim already replaced: it is not a `PREMISE:` line.
 
 1. **Is this claim load-bearing for that handoff?** Open it and judge. The orchestrator that
    wrote the claim also chose it, and a self-interested one submits something safe — "the repo

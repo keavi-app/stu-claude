@@ -234,12 +234,18 @@ establish, and nothing reports the loss. So it is structured state.
 ```markdown
 # Handoff: <objective slug> — cycle <n>
 
-PREMISE: <the ONE claim that, if false, invalidates the work handed over>
+PREMISE: <the ONE claim the NEXT steps depend on: if it is false, they fail>
 ```
 
 **`PREMISE:` is mandatory, exactly one line, and only the outgoing writer can produce
 it** — you know what was load-bearing; the next orchestrator is guessing. Return the same
-string as `PREMISE_CLAIM` so the supervisor holds it.
+string as `PREMISE_CLAIM` so the supervisor holds it. It is a claim the `NEXT:` steps depend on,
+never the work this cycle completed ("the base contains the commit I merged"), which is vacuous
+for the next cycle by construction. The one exception to the writer rule: when a claim came back
+`VACUOUS` and its writer is gone, a fresh orchestrator restates it and `stu-run-check
+--restate-premise` writes it, leaving the old claim on a `SUPERSEDED PREMISE (vacuous):` line (not a
+premise; ignore it) and the original file as `<handoff>.orig` (run skill,
+"Restating a premise whose author is gone").
 
 **You never verify your own claim.** Who verifies it instead depends on who dispatched
 you, and **this file does not decide that** — it defines the field only. The test is a

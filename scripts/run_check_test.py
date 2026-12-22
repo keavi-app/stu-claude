@@ -1196,6 +1196,83 @@ def test_supervisor_return():
         check("sup_usage", (r.returncode, r.stdout), (3, ""))
 
 
+def test_restate_premise():
+    """--restate-premise swaps the handoff's one PREMISE: claim and keeps the original file."""
+    old = "PREMISE: main contains abc1234, the commit this cycle merged"
+    body = ("# Handoff: x \u2014 cycle 3\n\n%s\n\nGOAL:        ship it\n"
+            "NEXT:        1. build unit 2 on the lock\nWRONG:       the PREMISE: field is prose here\n")
+    claim = "claims.py takes the lock before it reads `runs`; $HOME isn't used"
+
+    def go(tmp, handoff, ret="PREMISE_CLAIM: %s\n" % claim, extra=()):
+        h, r = os.path.join(tmp, "h.md"), os.path.join(tmp, "r.txt")
+        if handoff is not None:
+            write(h, handoff)
+        write(r, ret)
+        p = subprocess.run([sys.executable, os.path.join(HERE, "run_check.py"), "--restate-premise",
+                            h, "--return", r] + list(extra), capture_output=True, text=True)
+        return p.returncode, p.stdout.strip().splitlines(), h
+
+    def read(path):
+        with open(path, encoding="utf-8", newline="") as f:
+            return f.read()
+
+    def blocked(name, handoff, code, ret="PREMISE_CLAIM: %s\n" % claim):
+        with tempfile.TemporaryDirectory() as tmp:
+            rc, out, h = go(tmp, handoff, ret)
+            check("restate_%s" % name, (rc, out[-1:], bool(out) and out[0].startswith(
+                "PREMISE BLOCKED %s:" % code)), (1, ["BLOCKED"], True))
+            check("restate_%s leaves the handoff alone" % name,
+                  (read(h), sorted(os.listdir(tmp))), (handoff, ["h.md", "r.txt"]))
+
+    with tempfile.TemporaryDirectory() as tmp:
+        rc, out, h = go(tmp, body % old)
+        check("restate_ok", (rc, out), (0, ["PREMISE RESTATED original: %s.orig" % h, "OK"]))
+        check("restate_only_the_claim_changes", read(h), body % (
+            "PREMISE: " + claim + "\nSUPERSEDED PREMISE (vacuous): " + old[len("PREMISE: "):]))
+        check("restate_keeps_original", read(h + ".orig"), body % old)
+        # a second restate never overwrites the first original
+        first = read(h)
+        rc, out, h = go(tmp, None, "PREMISE_CLAIM: another claim\n")
+        check("restate_again", (rc, out[0]), (0, "PREMISE RESTATED original: %s.orig.2" % h))
+        check("restate_first_original_survives", (read(h + ".orig"), read(h + ".orig.2")),
+              (body % old, first))
+    # Whatever follows the old claim survives byte for byte: a wrapped claim, a table, steps, prose.
+    for name, rest in (("wrapped", "             the commit merged\nGOAL: g\n"),
+                       ("table", "| id | state |\n| --- | --- |\n| 2 | open |\n"),
+                       ("steps", "1. step one\n2. step two\n"),
+                       ("mixed_case", "---\nGoal: ship\nNext:\n1. do x\n"),
+                       ("crlf", "\r\nGOAL: g\r\n"), ("nothing", "")):
+        with tempfile.TemporaryDirectory() as tmp:
+            rc, _, h = go(tmp, "# H\n**PREMISE:** old claim\n" + rest)
+            check("restate_loses_nothing_%s" % name, (rc, read(h)), (
+                0, "# H\nPREMISE: %s\nSUPERSEDED PREMISE (vacuous): old claim\n%s" % (claim, rest)))
+    with tempfile.TemporaryDirectory() as tmp:
+        rc, _, h = go(tmp, "GOAL: g\nPREMISE: old")   # no newline at the end of the file
+        check("restate_last_line", (rc, read(h)), (
+            0, "GOAL: g\nPREMISE: %s\nSUPERSEDED PREMISE (vacuous): old" % claim))
+    with tempfile.TemporaryDirectory() as tmp:
+        rc, _, h = go(tmp, body % old, "PREMISE_CLAIM: None of the writers takes the lock\n")
+        check("restate_claim_may_open_with_none", rc, 0)
+        rc, _, h = go(tmp, None, "PREMISE_CLAIM: `None` is returned while the lock is held\n")
+        check("restate_claim_may_open_with_the_word_None", rc, 0)
+    blocked("no_premise_line", "GOAL: g\n", "premise-lines")
+    blocked("two_premise_lines", "PREMISE: a\nGOAL: g\nPREMISE: b\n", "premise-lines")
+    blocked("no_claim", body % old, "no-claim", "I could not find one\n")
+    blocked("claim_none", body % old, "no-claim", "PREMISE_CLAIM: NONE\n")
+    blocked("claim_none_reason", body % old, "no-claim",
+            "PREMISE_CLAIM: NONE \u2014 no next step depends on any claim\n")
+    blocked("claim_none_angle", body % old, "no-claim", "PREMISE_CLAIM: <none>\n")
+    blocked("claim_none_paren", body % old, "no-claim", "PREMISE_CLAIM: NONE (no step depends)\n")
+    blocked("claim_none_stop", body % old, "no-claim", "PREMISE_CLAIM: NONE. No step depends\n")
+    blocked("claim_wrapped", body % old, "not-one-line",
+            "PREMISE_CLAIM: the lock is taken before\n  runs is read\n")
+    blocked("claim_with_prose", body % old, "not-one-line", "Here it is:\nPREMISE_CLAIM: x\n")
+    blocked("same_claim", body % old, "unchanged", old.replace("PREMISE:", "PREMISE_CLAIM:") + "\n")
+    with tempfile.TemporaryDirectory() as tmp:
+        check("restate_unreadable", go(tmp, None)[:2], (3, []))
+        check("restate_usage", go(tmp, body % old, extra=("--objective", "x"))[:2], (3, []))
+
+
 def test_owner_question_hold():
     """An unanswered row 2-6 question holds its unit: parked, never armed (owner_hold)."""
     q6 = ("# Questions\n\n## lib#2 — Option S or C?\n\n**Why it is the owner's:** row 6 — scope\n"
@@ -1342,7 +1419,7 @@ def test_answer_line_ids():
             check("a slug-id unit answered with a %s is released" % name, (rc, term(out), err), (0, "OK", ""))
 
 
-for t in (test_supervisor_return, test_closing_by_ancestry, test_wrong_field_for_mode, test_after_pass_failed,
+for t in (test_supervisor_return, test_restate_premise, test_closing_by_ancestry, test_wrong_field_for_mode, test_after_pass_failed,
           test_before_push, test_approved, test_tagged, test_park_and_closes,
           test_integrated, test_legacy_and_flat, test_units_changed_child_inherits_after, test_exit_3,
           test_passed_and_ready, test_human_merge_ids, test_before_push_leg2, test_before_push_wrong_fields,

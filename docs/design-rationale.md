@@ -200,6 +200,25 @@ verifier holding only that string returns an honest `HOLDS` certifying nothing. 
 why the verifier is given the handoff and judges relevance before truth: a claim that is
 trivially true, or unrelated to the work, is `VACUOUS` whatever its truth value.
 
+### A premise whose author is gone
+
+The repair for `VACUOUS` was one message to the orchestrator that wrote the claim. On a resume that
+orchestrator has finished and the new supervisor holds no ID for it, so the repair could not be
+made. One campaign's cycle-final handoff claimed that the base contained the commit the cycle had
+just merged: true, and nothing ahead depended on it. The run stopped on condition 9 with nothing
+dispatched, and every relaunch checked the same line and stopped the same way.
+
+So a fresh orchestrator, which may read the handoff, restates the claim from the next steps. The
+separation holds: it states, the verifier judges, and the supervisor neither reads nor suggests.
+It returns the claim rather than editing the handoff, and a command makes the replacement only
+after a verdict passes, so an unverified claim never lands and the original is always kept. The
+command deletes nothing: half of the real handoffs sampled wrap the premise over several lines, and
+a first version that guessed where the claim ended deleted a table or numbered steps that followed. Letting a coordinator or the owner write the line was
+rejected: neither has read the handoff, and it asks a person for something an agent can settle.
+
+The writers' instructions now name the cause too. "What I just merged" is the natural claim at the
+end of a cycle, and it is the one claim the next cycle cannot depend on.
+
 ### `SUPERVISED:` — the discriminator
 
 An orchestrator under a supervisor must not re-run the check; one dispatched by anything

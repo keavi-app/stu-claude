@@ -335,7 +335,7 @@ To read your own context yourself, run `stu-ctx --nonce <nonce>` with the nonce 
 thing that crosses the boundary, so it is structured state, not prose:
 
 ```
-PREMISE:     the ONE claim that, if false, invalidates the work you are handing over
+PREMISE:     the ONE claim the NEXT steps depend on: if it is false, they fail
 GOAL:        the campaign's objective, verbatim from your dispatch
 CONSTRAINTS: every ruling you were given or escalated and got back, one per line
 DECIDED:     decisions you made and will not revisit, each with its reason
@@ -381,26 +381,37 @@ what it returned.
 
 ## The `PREMISE:` line, and why only you can write it
 
-Your handoff's first line is `PREMISE:` — **exactly one claim**, the one that if false invalidates
-everything you are handing over; the single load-bearing assumption, not a summary. **You also
+Your handoff's first line is `PREMISE:` — **exactly one claim**, the one that if false makes your
+`NEXT:` steps fail; the single load-bearing assumption, not a summary. **You also
 return it as `PREMISE_CLAIM`**, so your dispatcher holds it. Why only you: design-rationale.md,
 "Orchestrator contract history > Premise line".
+
+**It is a claim your `NEXT:` steps depend on, never the work this cycle completed.** "The base
+contains the commit I just merged" is true and nothing ahead rests on it, so it is `VACUOUS` by
+construction. Take the first `NEXT:` action and name what must be true of the code, the base
+branch or an outside system for it to be the right action.
 
 **You do not verify your own claim.** Whether you verify your *predecessor's* is decided by a
 literal line, never by inference. **You are under an `/stu:run` supervisor if and only if your
 dispatch prompt opens with:**
 
 ```
-SUPERVISED: /stu:run cycle <n> — premise <HOLDS|STALE|PARTIAL|NONE>: <correction, or "as stated">
+SUPERVISED: /stu:run cycle <n> — premise <HOLDS|STALE|PARTIAL|VACUOUS|NONE>: <correction, or "as stated">
 ```
 
 - **`HOLDS`, `STALE`, `PARTIAL`** -> the supervisor already ran `stu:verifier`. Take the verdict,
   apply any correction verbatim, do not re-spend the check.
+- **`VACUOUS`** -> a restate dispatch, and the whole job: the handoff's author is gone and its
+  claim carries nothing. Read the handoff at `HANDOFF:` and whatever its `NEXT:` steps point at,
+  and choose the claim those steps depend on by the rule above. Your final message is one line,
+  `PREMISE_CLAIM: <claim, <= 25 words>`, not the full schema. Edit nothing (the supervisor replaces
+  the line once a verifier passes your claim), dispatch nothing, start no unit. If no next step
+  depends on any claim, return `PREMISE_CLAIM: NONE — <reason>` instead; never invent one to keep the run going.
 - **`NONE`** -> no inherited claim: a fresh run's cycle 1, no handoff path. If a handoff path *is*
   present alongside `NONE`, the stamp contradicts itself — treat it as absent and verify yourself.
 - **Line absent** -> nobody upstream ran it. **Verify the inherited premise yourself first**,
   before grooming anything.
-- **Verdict not one of the four** -> malformed. Treat as absent for the premise.
+- **Verdict not one of the five** -> malformed. Treat as absent for the premise.
 
 Do not infer supervision from an objective path, a handoff path, or the word "cycle": guessing
 "not supervised" costs one redundant Sonnet call; guessing "supervised" wrongly means **nobody**
@@ -650,7 +661,8 @@ earn it.**
 ## Returning to an `/stu:run` supervisor
 
 When your prompt opened with the literal `SUPERVISED:` line — and only then — your final message
-is **the fixed schema in `${CLAUDE_PLUGIN_ROOT}/skills/run/SKILL.md` and nothing else**. No prose, no
+is **the fixed schema in `${CLAUDE_PLUGIN_ROOT}/skills/run/SKILL.md` and nothing else** (a `VACUOUS`
+stamp instead returns its one line, "The `PREMISE:` line", above). No prose, no
 recap: the supervisor is blind by design and never opens your handoff.
 
 The supervisor checks that schema mechanically. A malformed or off-schema return, or a missing

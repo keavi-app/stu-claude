@@ -28,7 +28,7 @@ RUNTIME_REGIONS = {
     '### Liveness: one deadline timer per dispatch, not a poll\n': '3f3791e00a508967933c1e91c5e678fc14514c80d10b7d36d62384074b7bdd27',
     '## Routing: which agent, which model\n': '9dc6e5594a271bf75346e519cc780e9eb501e03368eee3c3bb5246c09bbc358c',
     '## Turn discipline\n': 'a36c37dbf7ccf144b58733f060c211b3fdb437d6d362a6d6a28f8054d91626f0',
-    '**After a repair has been sent, a prose-only stop is still interim:**': '5263f78ffb0a85270ee60a1f230b3eb795d1efa9dfd6b8ff5ebe6edfac506b40',
+    '**After a repair has been sent, a prose-only stop is still interim:**': 'b5af73193db7d35259ed6b7bf688e8cb4090213a01a08b980d3e5130c9666634',
     '## How to wait — never `sleep`\n': 'd51cafa2d0595abe2e898efea4639c84370c3a745b2eda2981614ced4f12d0fc',
     '## Never background-and-wait on anything\n': '178042a380ef11e25f4ee1508ecb5ea91c08e5c5041b9bf1a4e47c24376ae303',
     'Dispatch **one** orchestrator, `subagent_type: "stu:orchestrator"`, pointed at\n': 'bdc1e0a5e2c1ad38a43d3b85da42917c6c1586850325ef2e5044d320ecd209d4',
@@ -142,7 +142,8 @@ Keep the final repair deadline; no second repair or deadline reset. If it expire
 schema, mark the lane BLOCKED and preserve a handoff. Native tree state distinguishes live
 children and shell sessions from an idle parent; never infer idle from a completed parent.
 
-**Only the current cycle's orchestrator schema is a return.** Discard closed-cycle
+**Only the current cycle's orchestrator schema is a return.** (A restate dispatch's one line,
+above, is the exception.) Discard closed-cycle
 redeliveries. A nested worker report belongs to its orchestrator, never to the supervisor's
 return checks. No nested notification relay is needed. A malformed schema still earns the
 single repair and then fails closed; an interim prose return stays under its existing deadline.''')
