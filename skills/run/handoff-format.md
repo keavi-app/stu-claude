@@ -243,7 +243,8 @@ string as `PREMISE_CLAIM` so the supervisor holds it. It is a claim the `NEXT:` 
 never the work this cycle completed ("the base contains the commit I merged"), which is vacuous
 for the next cycle by construction. The one exception to the writer rule: when a claim came back
 `VACUOUS` and its writer is gone, a fresh orchestrator restates it and `stu-run-check
---restate-premise` replaces the line, keeping the original as `<handoff>.orig` (run skill,
+--restate-premise` writes it, leaving the old claim on a `SUPERSEDED PREMISE (vacuous):` line (not a
+premise; ignore it) and the original file as `<handoff>.orig` (run skill,
 "Restating a premise whose author is gone").
 
 **You never verify your own claim.** Who verifies it instead depends on who dispatched

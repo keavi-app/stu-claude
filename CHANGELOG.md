@@ -5,8 +5,8 @@
 - A resumed run no longer stops for you when its handoff's `PREMISE:` line is true but carries
   nothing (`VACUOUS`). The only repair was a message to the orchestrator that wrote it, which had
   finished, so every relaunch stopped on the same line. A fresh orchestrator now restates the claim
-  from the handoff's next steps, a verifier checks it, and `stu-run-check --restate-premise` replaces
-  the line, keeping the original as `<handoff>.orig`. A restated claim that also fails still stops
+  from the handoff's next steps, a verifier checks it, and `stu-run-check --restate-premise` puts it
+  in the handoff, with the old claim marked superseded and the original kept as `<handoff>.orig`. A restated claim that also fails still stops
   the run.
 - Orchestrators are told that the premise is a claim the next steps depend on, never the work the
   cycle just completed.

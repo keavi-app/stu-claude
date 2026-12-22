@@ -27,9 +27,11 @@
       needed). One `<KEY> BLOCKED <code>: <detail>` line per bad field, then `OK` (exit 0) or
       `BLOCKED` (exit 1). An unreadable PATH is exit 3.
   stu-run-check --restate-premise HANDOFF --return PATH
-      The one mode that writes. Replaces the claim on HANDOFF's one `PREMISE:` line (its wrapped
-      lines included) with the `PREMISE_CLAIM:` in the restate return at PATH, after copying the
-      handoff to `HANDOFF.orig` (`.orig.2`, ... if taken; an original is never overwritten).
+      The one mode that writes. Puts the `PREMISE_CLAIM:` in the restate return at PATH (that one
+      line and nothing else) on HANDOFF's one `PREMISE:` line, after copying the handoff to
+      `HANDOFF.orig` (`.orig.2`, ... if taken; an original is never overwritten). It deletes
+      nothing: the old claim stays, on a `SUPERSEDED PREMISE (vacuous):` line under the new one,
+      because where a wrapped claim ends cannot be told from the text that follows it.
       Prints `PREMISE RESTATED original: <path>` then `OK`, or `PREMISE BLOCKED <code>: <detail>`
       then `BLOCKED` with the handoff untouched. It never prints the handoff's text: the
       supervisor that runs it may not read one.
@@ -1177,13 +1179,13 @@ def check_supervisor_return(text):
     return bad
 
 
-_PREMISE = re.compile(r"^(\s*(?:[-*]\s+)?\**PREMISE:\**[ \t]*)(.*?)[ \t]*(\r?\n?)$")
-# What ends a wrapped claim: a blank line, the next `KEY:` field, a heading, a list item, a fence.
-_CLAIM_END = re.compile(r"^\s*(?:$|\**[A-Z][A-Z _-]*:|#|[-*]\s|```)")
+_PREMISE = re.compile(r"^\s*(?:[-*]\s+)?\**PREMISE:\**[ \t]*(.*?)[ \t]*(\r?\n?)$")
+_NO_CLAIM = re.compile(r"^\W*(?:NONE\W*|NONE\s*(?:—|–|-|:).*)?$", re.I)
 
 
 def restate_premise(handoff, return_path):
-    claim = parse_return(read_text(return_path, "restate return")).get("PREMISE_CLAIM", "")
+    text = read_text(return_path, "restate return")
+    claim = parse_return(text).get("PREMISE_CLAIM", "")
     # os.replace would swap a symlink for a plain file, so write where it points.
     path = os.path.realpath(handoff) if os.path.islink(handoff) else handoff
     try:
@@ -1191,20 +1193,20 @@ def restate_premise(handoff, return_path):
             lines = f.read().splitlines(keepends=True)
     except (OSError, UnicodeDecodeError) as e:
         raise ToolError("unreadable", "cannot read handoff %s: %s" % (handoff, e))
-    if not claim or claim.upper() == "NONE":
+    if _NO_CLAIM.match(claim):
         return ["PREMISE BLOCKED no-claim: the return has no PREMISE_CLAIM"], True
+    if len([ln for ln in text.splitlines() if ln.strip()]) != 1:
+        # The verifier judged the whole reply; writing its first line would land another claim.
+        return ["PREMISE BLOCKED not-one-line: the return is not one PREMISE_CLAIM line"], True
     at = [i for i, ln in enumerate(lines) if _PREMISE.match(ln)]
     if len(at) != 1:
         return ["PREMISE BLOCKED premise-lines: the handoff has %d PREMISE: lines, not one"
                 % len(at)], True
-    start = at[0]
-    end = start + 1
-    while end < len(lines) and not _CLAIM_END.match(lines[end]):
-        end += 1
-    label, first, eol = _PREMISE.match(lines[start]).groups()
-    if " ".join([first] + [ln.strip() for ln in lines[start + 1:end]]).strip() == claim:
+    old, eol = _PREMISE.match(lines[at[0]]).groups()
+    if old == claim:
         return ["PREMISE BLOCKED unchanged: the restated claim is the one already there"], True
-    lines[start:end] = [label + claim + eol]
+    lines[at[0]:at[0] + 1] = ["PREMISE: " + claim + (eol or "\n"),
+                              "SUPERSEDED PREMISE (vacuous): " + old + eol]
     tmp = "%s.tmp.%d" % (path, os.getpid())
     try:
         n = 1

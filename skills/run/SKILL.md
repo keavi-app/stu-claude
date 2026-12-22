@@ -842,13 +842,15 @@ the repair is a fresh orchestrator instead (it spends the repair; a failed send 
    ```
 
    It reads the handoff, does no other work, edits nothing and returns one line, `PREMISE_CLAIM:
-   <claim>`. This is not a cycle: the return checks do not run on it, and neither the cycle cap nor
-   any counter moves. Arm the usual deadline timer.
-2. Write that return to a file. Dispatch `stu:verifier` on the new claim, with the handoff path as
+   <claim>`. For this dispatch the one line `PREMISE_CLAIM: <claim>` is the return, not an interim
+   notice, although it is not the schema. This is not a cycle: the return checks do not run on it,
+   and neither the cycle cap nor any counter moves. Arm the usual deadline timer and stop it when
+   the line arrives.
+2. Write that return, whole and unedited, to a file. Dispatch `stu:verifier` on the new claim, with the handoff path as
    always.
 3. `HOLDS`, `STALE` or `PARTIAL`: run `stu-run-check --restate-premise <handoff> --return <that
-   file>`. It replaces the handoff's `PREMISE:` claim and keeps the original beside it as
-   `<handoff>.orig`; you still never open either. On `OK`, dispatch the cycle with a fresh
+   file>`. It puts the new claim on the handoff's `PREMISE:` line, marks the old one superseded and
+   keeps the original file beside it as `<handoff>.orig`; you still never open either. On `OK`, dispatch the cycle with a fresh
    orchestrator, stamped with the new verdict, and put the original's path in your next handoff
    append.
 
@@ -870,7 +872,8 @@ armed after a liveness repair, else the dispatch timer) is the deadline, and a f
 stops the lane `BLOCKED` — the tree check is not consulted and there is no re-arm (it cannot see a
 Bash-only wait).
 
-**Only the schema from the orchestrator you dispatched for the CURRENT cycle is a return.** A
+**Only the schema from the orchestrator you dispatched for the CURRENT cycle is a return.** (A
+restate dispatch's one line, above, is the exception.) A
 redelivery of a closed cycle, or anything from an agent you did not dispatch (a reviewer or
 implementer nested in an orchestrator's tree, including a nested implementer's completion, which
 reaches you directly), is never a return: not acknowledged and not checked.

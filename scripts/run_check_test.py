@@ -1213,7 +1213,7 @@ def test_restate_premise():
         return p.returncode, p.stdout.strip().splitlines(), h
 
     def read(path):
-        with open(path, encoding="utf-8") as f:
+        with open(path, encoding="utf-8", newline="") as f:
             return f.read()
 
     def blocked(name, handoff, code, ret="PREMISE_CLAIM: %s\n" % claim):
@@ -1227,22 +1227,42 @@ def test_restate_premise():
     with tempfile.TemporaryDirectory() as tmp:
         rc, out, h = go(tmp, body % old)
         check("restate_ok", (rc, out), (0, ["PREMISE RESTATED original: %s.orig" % h, "OK"]))
-        check("restate_only_the_claim_changes", read(h), body % ("PREMISE: " + claim))
+        check("restate_only_the_claim_changes", read(h), body % (
+            "PREMISE: " + claim + "\nSUPERSEDED PREMISE (vacuous): " + old[len("PREMISE: "):]))
         check("restate_keeps_original", read(h + ".orig"), body % old)
         # a second restate never overwrites the first original
+        first = read(h)
         rc, out, h = go(tmp, None, "PREMISE_CLAIM: another claim\n")
         check("restate_again", (rc, out[0]), (0, "PREMISE RESTATED original: %s.orig.2" % h))
         check("restate_first_original_survives", (read(h + ".orig"), read(h + ".orig.2")),
-              (body % old, body % ("PREMISE: " + claim)))
+              (body % old, first))
+    # Whatever follows the old claim survives byte for byte: a wrapped claim, a table, steps, prose.
+    for name, rest in (("wrapped", "             the commit merged\nGOAL: g\n"),
+                       ("table", "| id | state |\n| --- | --- |\n| 2 | open |\n"),
+                       ("steps", "1. step one\n2. step two\n"),
+                       ("mixed_case", "---\nGoal: ship\nNext:\n1. do x\n"),
+                       ("crlf", "\r\nGOAL: g\r\n"), ("nothing", "")):
+        with tempfile.TemporaryDirectory() as tmp:
+            rc, _, h = go(tmp, "# H\n**PREMISE:** old claim\n" + rest)
+            check("restate_loses_nothing_%s" % name, (rc, read(h)), (
+                0, "# H\nPREMISE: %s\nSUPERSEDED PREMISE (vacuous): old claim\n%s" % (claim, rest)))
     with tempfile.TemporaryDirectory() as tmp:
-        # a claim wrapped over two lines is replaced whole; the next field is not touched
-        wrapped = "PREMISE:     main contains abc1234,\n             the commit merged\nGOAL: g\n"
-        rc, _, h = go(tmp, wrapped)
-        check("restate_wrapped", (rc, read(h)), (0, "PREMISE:     %s\nGOAL: g\n" % claim))
+        rc, _, h = go(tmp, "GOAL: g\nPREMISE: old")   # no newline at the end of the file
+        check("restate_last_line", (rc, read(h)), (
+            0, "GOAL: g\nPREMISE: %s\nSUPERSEDED PREMISE (vacuous): old" % claim))
+    with tempfile.TemporaryDirectory() as tmp:
+        rc, _, h = go(tmp, body % old, "PREMISE_CLAIM: None of the writers takes the lock\n")
+        check("restate_claim_may_open_with_none", rc, 0)
     blocked("no_premise_line", "GOAL: g\n", "premise-lines")
     blocked("two_premise_lines", "PREMISE: a\nGOAL: g\nPREMISE: b\n", "premise-lines")
     blocked("no_claim", body % old, "no-claim", "I could not find one\n")
     blocked("claim_none", body % old, "no-claim", "PREMISE_CLAIM: NONE\n")
+    blocked("claim_none_reason", body % old, "no-claim",
+            "PREMISE_CLAIM: NONE \u2014 no next step depends on any claim\n")
+    blocked("claim_none_angle", body % old, "no-claim", "PREMISE_CLAIM: <none>\n")
+    blocked("claim_wrapped", body % old, "not-one-line",
+            "PREMISE_CLAIM: the lock is taken before\n  runs is read\n")
+    blocked("claim_with_prose", body % old, "not-one-line", "Here it is:\nPREMISE_CLAIM: x\n")
     blocked("same_claim", body % old, "unchanged", old.replace("PREMISE:", "PREMISE_CLAIM:") + "\n")
     with tempfile.TemporaryDirectory() as tmp:
         check("restate_unreadable", go(tmp, None)[:2], (3, []))

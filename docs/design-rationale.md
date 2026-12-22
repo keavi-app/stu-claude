@@ -211,8 +211,9 @@ dispatched, and every relaunch checked the same line and stopped the same way.
 So a fresh orchestrator, which may read the handoff, restates the claim from the next steps. The
 separation holds: it states, the verifier judges, and the supervisor neither reads nor suggests.
 It returns the claim rather than editing the handoff, and a command makes the replacement only
-after a verdict passes, so an unverified claim never lands, nothing else in the handoff can change
-with it, and the original is always kept. Letting a coordinator or the owner write the line was
+after a verdict passes, so an unverified claim never lands and the original is always kept. The
+command deletes nothing: half of the real handoffs sampled wrap the premise over several lines, and
+a first version that guessed where the claim ended deleted a table or numbered steps that followed. Letting a coordinator or the owner write the line was
 rejected: neither has read the handoff, and it asks a person for something an agent can settle.
 
 The writers' instructions now name the cause too. "What I just merged" is the natural claim at the

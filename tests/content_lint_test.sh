@@ -123,7 +123,7 @@ check_set "nested completions are relayed to the orchestrator" "$missing"
 # the supervisor dispatches with the VACUOUS stamp, the orchestrator knows that stamp and its
 # one-line return, and both writers' instructions forbid the claim that causes it (completed work).
 missing=$(need skills/run/SKILL.md '#### Restating a premise whose author is gone' \
-    'premise VACUOUS:' 'stu-run-check --restate-premise'
+    'premise VACUOUS:' 'stu-run-check --restate-premise' 'the one line `PREMISE_CLAIM: <claim>` is the return'
   need agents/orchestrator.md '<HOLDS|STALE|PARTIAL|VACUOUS|NONE>' '**`VACUOUS`** -> a restate dispatch' \
     'never the work this cycle completed'
   need skills/run/handoff-format.md 'never the work this cycle completed')
