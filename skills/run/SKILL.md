@@ -248,7 +248,7 @@ It returns this schema and nothing else:
 ```
 STATUS:        CONTINUE | DONE | BLOCKED | NOT_CONVERGING
 CYCLE:         <n>
-PREMISE_CLAIM: <= 25 words — the one claim that, if false, invalidates this handoff
+PREMISE_CLAIM: <= 25 words — the one claim the handoff's NEXT steps depend on
 CLOSED_IDS:    <ids finished this cycle, or NONE>
 REMAINING_IDS: <ids still outstanding, or NONE>
 UNITS_CHANGED: <parent ids> -> <new ids> — <reason>   (omit entirely if unchanged)

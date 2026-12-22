@@ -234,7 +234,7 @@ establish, and nothing reports the loss. So it is structured state.
 ```markdown
 # Handoff: <objective slug> — cycle <n>
 
-PREMISE: <the ONE claim that, if false, invalidates the work handed over>
+PREMISE: <the ONE claim the NEXT steps depend on: if it is false, they fail>
 ```
 
 **`PREMISE:` is mandatory, exactly one line, and only the outgoing writer can produce

@@ -381,8 +381,8 @@ what it returned.
 
 ## The `PREMISE:` line, and why only you can write it
 
-Your handoff's first line is `PREMISE:` — **exactly one claim**, the one that if false invalidates
-everything you are handing over; the single load-bearing assumption, not a summary. **You also
+Your handoff's first line is `PREMISE:` — **exactly one claim**, the one that if false makes your
+`NEXT:` steps fail; the single load-bearing assumption, not a summary. **You also
 return it as `PREMISE_CLAIM`**, so your dispatcher holds it. Why only you: design-rationale.md,
 "Orchestrator contract history > Premise line".
 
