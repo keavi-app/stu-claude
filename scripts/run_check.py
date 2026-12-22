@@ -1180,7 +1180,7 @@ def check_supervisor_return(text):
 
 
 _PREMISE = re.compile(r"^\s*(?:[-*]\s+)?\**PREMISE:\**[ \t]*(.*?)[ \t]*(\r?\n?)$")
-_NO_CLAIM = re.compile(r"^\W*(?:NONE\W*|NONE\s*(?:—|–|-|:).*)?$", re.I)
+_NO_CLAIM = re.compile(r"^\W*(?:NONE\s*(?:[^\w\s].*)?)?$", re.I)
 
 
 def restate_premise(handoff, return_path):

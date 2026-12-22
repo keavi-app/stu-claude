@@ -854,7 +854,7 @@ the repair is a fresh orchestrator instead (it spends the repair; a failed send 
    orchestrator, stamped with the new verdict, and put the original's path in your next handoff
    append.
 
-Anything else stops on condition 9, with the handoff unchanged: no `PREMISE_CLAIM` line, the timer
+Anything else stops on condition 9, with the handoff unchanged: no `PREMISE_CLAIM` line, a `NONE` claim (no verifier needed), the timer
 firing first, a second `VACUOUS`, a `WRONG` with or without its line, or a `BLOCKED` or missing
 terminal line from the command. `UNVERIFIED` is **BLOCKED** as in the premise-check table. You
 never write or suggest the claim yourself. Why: design-rationale.md, "A premise whose author is

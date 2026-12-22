@@ -1260,6 +1260,8 @@ def test_restate_premise():
     blocked("claim_none_reason", body % old, "no-claim",
             "PREMISE_CLAIM: NONE \u2014 no next step depends on any claim\n")
     blocked("claim_none_angle", body % old, "no-claim", "PREMISE_CLAIM: <none>\n")
+    blocked("claim_none_paren", body % old, "no-claim", "PREMISE_CLAIM: NONE (no step depends)\n")
+    blocked("claim_none_stop", body % old, "no-claim", "PREMISE_CLAIM: NONE. No step depends\n")
     blocked("claim_wrapped", body % old, "not-one-line",
             "PREMISE_CLAIM: the lock is taken before\n  runs is read\n")
     blocked("claim_with_prose", body % old, "not-one-line", "Here it is:\nPREMISE_CLAIM: x\n")

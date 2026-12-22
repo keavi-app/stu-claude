@@ -406,7 +406,7 @@ SUPERVISED: /stu:run cycle <n> — premise <HOLDS|STALE|PARTIAL|VACUOUS|NONE>: <
   and choose the claim those steps depend on by the rule above. Your final message is one line,
   `PREMISE_CLAIM: <claim, <= 25 words>`, not the full schema. Edit nothing (the supervisor replaces
   the line once a verifier passes your claim), dispatch nothing, start no unit. If no next step
-  depends on any claim, say that in one line instead; never invent one to keep the run going.
+  depends on any claim, return `PREMISE_CLAIM: NONE — <reason>` instead; never invent one to keep the run going.
 - **`NONE`** -> no inherited claim: a fresh run's cycle 1, no handoff path. If a handoff path *is*
   present alongside `NONE`, the stamp contradicts itself — treat it as absent and verify yourself.
 - **Line absent** -> nobody upstream ran it. **Verify the inherited premise yourself first**,
