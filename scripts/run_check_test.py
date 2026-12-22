@@ -1253,6 +1253,8 @@ def test_restate_premise():
     with tempfile.TemporaryDirectory() as tmp:
         rc, _, h = go(tmp, body % old, "PREMISE_CLAIM: None of the writers takes the lock\n")
         check("restate_claim_may_open_with_none", rc, 0)
+        rc, _, h = go(tmp, None, "PREMISE_CLAIM: `None` is returned while the lock is held\n")
+        check("restate_claim_may_open_with_the_word_None", rc, 0)
     blocked("no_premise_line", "GOAL: g\n", "premise-lines")
     blocked("two_premise_lines", "PREMISE: a\nGOAL: g\nPREMISE: b\n", "premise-lines")
     blocked("no_claim", body % old, "no-claim", "I could not find one\n")

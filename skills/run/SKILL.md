@@ -846,7 +846,8 @@ the repair is a fresh orchestrator instead (it spends the repair; a failed send 
    notice, although it is not the schema. This is not a cycle: the return checks do not run on it,
    and neither the cycle cap nor any counter moves. Arm the usual deadline timer and stop it when
    the line arrives.
-2. Write that return, whole and unedited, to a file. Dispatch `stu:verifier` on the new claim, with the handoff path as
+2. `PREMISE_CLAIM: NONE` (a reason may follow): stop on condition 9 now, with no verifier.
+   Otherwise write that return, whole and unedited, to a file. Dispatch `stu:verifier` on the new claim, with the handoff path as
    always.
 3. `HOLDS`, `STALE` or `PARTIAL`: run `stu-run-check --restate-premise <handoff> --return <that
    file>`. It puts the new claim on the handoff's `PREMISE:` line, marks the old one superseded and
@@ -854,7 +855,7 @@ the repair is a fresh orchestrator instead (it spends the repair; a failed send 
    orchestrator, stamped with the new verdict, and put the original's path in your next handoff
    append.
 
-Anything else stops on condition 9, with the handoff unchanged: no `PREMISE_CLAIM` line, a `NONE` claim (no verifier needed), the timer
+Anything else stops on condition 9, with the handoff unchanged: no `PREMISE_CLAIM` line, a `NONE` claim, the timer
 firing first, a second `VACUOUS`, a `WRONG` with or without its line, or a `BLOCKED` or missing
 terminal line from the command. `UNVERIFIED` is **BLOCKED** as in the premise-check table. You
 never write or suggest the claim yourself. Why: design-rationale.md, "A premise whose author is
