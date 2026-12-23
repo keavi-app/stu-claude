@@ -57,7 +57,7 @@ NO_CONFIG = "stu: no config for this repo — run /stu:init"
 BASE_KEYS = ["MAIN_CHECKOUT", "REPO_ROOT", "PROJECT", "OWNER", "PROJECT_GUIDE",
              "RUN_HOME", "WORKTREES_DIR", "GITHUB_REPO", "CONFIG_PATH"]
 ROW_KEYS = ["REPO_NAME", "REPO_SLUG", "REMOTE", "BASE", "BASE_SOURCE", "VISIBILITY", "MODE",
-            "MERGE_MODE", "MERGE_METHOD", "MERGE_ADMIN", "CI_KIND", "REQUIRED_CHECKS", "TAG_BY",
+            "MERGE_MODE", "MERGE_METHOD", "MERGE_ADMIN", "MERGE_COMMAND", "CI_KIND", "REQUIRED_CHECKS", "TAG_BY",
             "TAG_FORMAT", "VERSION_RULE", "PIN_FILES", "HUMAN_CHECKPOINTS", "ISSUES_REPO",
             "FAMILY_ROWS", "IS_HOME", "GH_HOST", "GH_REPO", "INITIAL_VERSION",
             "CI_SKIPPED_IS_SUCCESS"]
@@ -313,7 +313,13 @@ FILL_SHAPES = {
 }
 
 
-def fill(cmd, values):
+# What a row's merge_command may use. `method` is not in FILL_SHAPES: there it would make
+# `stu-env fill` refuse the ${method} an existing gate row leaves to its shell.
+MERGE_SHAPES = {k: FILL_SHAPES[k] for k in ("pr", "sha", "slug")}
+MERGE_SHAPES["method"] = re.compile(r"squash|merge|rebase")
+
+
+def fill(cmd, values, shapes=FILL_SHAPES):
     """-> cmd with each {name} replaced by values[name]. Raises ConfigError on an unknown
     {word}, a used placeholder with no value, or a value outside its shape (the values reach
     a shell, so only these shapes are let through). A placeholder written another way
@@ -327,21 +333,88 @@ def fill(cmd, values):
         else:
             pre = post = ""
         if dollar or lsp or rsp or open2:
-            if name in FILL_SHAPES:
+            if name in shapes:
                 raise ConfigError("fill: %r is not a placeholder; write {%s}"
                                   % (m.group(0), name))
             if dollar or lsp or rsp:
                 return m.group(0)
             raise ConfigError("fill: unknown placeholder %s" % m.group(0))
-        if name not in FILL_SHAPES:
+        if name not in shapes:
             raise ConfigError("fill: unknown placeholder {%s}" % name)
         v = values.get(name) or ""
         if not v:
             raise ConfigError("fill: {%s} has no value on this dispatch" % name)
-        if not FILL_SHAPES[name].fullmatch(v):
+        if not shapes[name].fullmatch(v):
             raise ConfigError("fill: {%s} value %r is not a safe %s" % (name, v, name))
         return pre + v + post
     return FILL_TOKEN.sub(sub, cmd)
+
+
+def merge_argv(command, values):
+    """-> the argv of a row's merge_command, filled. It runs without a shell, so anything only a
+    shell would act on is refused rather than handed to the command as an argument."""
+    text = fill(command, values, MERGE_SHAPES)
+    try:
+        lex = shlex.shlex(text, posix=True, punctuation_chars=True)
+        lex.whitespace_split, lex.commenters = True, ""
+        plain = [t for t in lex if not set(t) <= set("();<>|&")]
+        argv = shlex.split(text)
+    except ValueError as e:
+        raise ConfigError("%s" % e)
+    if plain != argv or "$" in text or "`" in text or (
+            argv and re.match(r"[A-Za-z_][A-Za-z0-9_]*=", argv[0])):
+        raise ConfigError("it runs without a shell, so write one plain command (no pipe, redirect, "
+                          "variable or VAR=x prefix); put anything more in a script")
+    if not argv:
+        raise ConfigError("it is empty")
+    argv[0] = os.path.expanduser(argv[0])
+    if "/" in argv[0] and not os.path.isabs(argv[0]):  # else it could run a script from the PR's worktree
+        raise ConfigError("%r depends on the current folder; write its absolute path" % argv[0])
+    return argv
+
+
+def _merge_command(command, name, merge_mode, merge_admin):
+    """Check a row's merge_command when the config is read, so a mistake is not found at the merge."""
+    if merge_mode != "direct":
+        raise ConfigError("row %s: 'merge_command' needs merge mode direct (it replaces the gate's own "
+                          "merge), but the merge mode is %s; remove 'merge_command:' or set "
+                          "'merge_mode: direct'" % (name, merge_mode))
+    if merge_admin == "true":
+        raise ConfigError("row %s: 'merge_command' cannot combine with 'merge_admin: true' (the command "
+                          "decides how it merges); remove one of them" % name)
+    for need in ("slug", "pr", "sha"):
+        if "{%s}" % need not in command:
+            raise ConfigError("row %s: merge_command must use {%s}" % (name, need))
+    try:
+        merge_argv(command, {"slug": "o/r", "pr": "1", "sha": "a" * 40, "method": "squash"})
+    except ConfigError as e:
+        raise ConfigError("row %s: merge_command: %s" % (name, e))
+
+
+def config_run_home(path):
+    """-> the RUN_HOME of the config at PATH, the same from any folder. Raises ConfigError when the
+    config names none: resolving it from the current folder could name another project's."""
+    c = _load(_ex(path))
+    fm, first = c["fm"], c["rows"][0]
+    if fm.get("run_home"):
+        return _ex(fm["run_home"])
+    if fm.get("project"):
+        return os.path.join(_ex("~/.stu"), fm["project"])
+    parent = os.path.dirname(c["path"])
+    if os.path.dirname(parent) == os.path.realpath(_ex("~/.stu")):
+        return os.path.join(_ex("~/.stu"), os.path.basename(parent))
+    if c["table"]:
+        return os.path.join(_ex("~/.stu"), _slug(first.get("slug", ""), first["path"]))
+    main = _config_checkout(c["path"])
+    if not main and (first.get("slug") or first.get("github_repo")):
+        return os.path.join(_ex("~/.stu"), _slug(first.get("slug") or first["github_repo"], ""))
+    if main:
+        slug = first.get("slug") or first.get("github_repo") or \
+            _remote_info(main, first.get("remote") or "origin")[1] or \
+            _github_repo(main, first.get("host") or "")
+        return os.path.join(_ex("~/.stu"), _slug(slug, main))
+    raise ConfigError("%s does not say which run home it belongs to; add 'project:' (the PROJECT that "
+                      "stu-env prints in that repo) or 'run_home:'" % c["path"])
 
 
 def _fill_main(args):
@@ -800,7 +873,7 @@ def _resolve(cwd, require_config, repo, forge_lookup, full):
     mode = r.get("mode") or "work"
     ci_kind = r.get("ci") or "aggregator"
     merge_mode, base, base_source, skipped = "direct", "", "", "false"
-    merge_admin = "false"
+    merge_admin, merge_command = "false", ""
     merge_lock = "off"
     fleet_max_lanes = "4"
     owner_hold = "owner-only"
@@ -842,6 +915,9 @@ def _resolve(cwd, require_config, repo, forge_lookup, full):
                     "row %s: 'merge_admin: true' needs merge mode direct (it adds --admin to "
                     "the gate's own merge), but the merge mode is %s; remove 'merge_admin:' or "
                     "set 'merge_mode: direct'" % (name, merge_mode))
+            merge_command = (r.get("merge_command") or "").strip()
+            if merge_command:
+                _merge_command(merge_command, name, merge_mode, merge_admin)
             if ci_kind == "list" and not _csv(r.get("required_checks", "")):
                 raise ConfigError("row %s: 'ci: list' needs 'required_checks:' (comma-"
                                   "separated check names); add it" % name)
@@ -900,6 +976,7 @@ def _resolve(cwd, require_config, repo, forge_lookup, full):
         "MERGE_MODE": merge_mode,
         "MERGE_METHOD": r.get("merge_method") or "squash",
         "MERGE_ADMIN": merge_admin,
+        "MERGE_COMMAND": merge_command,
         "CI_KIND": ci_kind,
         "REQUIRED_CHECKS": ",".join(_enc_check(c.strip()) for c in
                                     r.get("required_checks", "").split(",") if c.strip()),

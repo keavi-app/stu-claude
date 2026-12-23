@@ -131,6 +131,13 @@ live agent: stop it (operation 5) and retry.
   <m>`: when the program has a `Models:` header, `next` ends these lines with the model. Pass
   exactly that value as the `model` of the launch or dispatch (`inherit` means pass none). At the
   Fable cap `next` has already swapped `fable` and `inherit` for the fallback.
+- `relaunch <slug> — handed over: <ids>`: a finished run whose PRs the owner has approved in the row's
+  merge tool, or that merged there. Relaunch it like any other; its supervisor sends them back to the
+  gate. `next` looks each time it runs, finished runs included.
+- `moved <slug> — <id> <slug>#<pr> ...` (printed once): that PR is at a head the gate never passed.
+  `ask add` it with `--key moved:<slug>:<id>` and the line as its text. Never re-gate or relaunch for it.
+- `handed-over: <slug> ... not checked — ...`: the forge or the merge tool did not answer. Nothing to do;
+  the next `next` tries again.
 - `wait <slug> — quota <q>% at cap <c>%`, `wait <slug> — disk <n>G below floor <f>G` and `wait job
   <slug> — ...`: a standing limit holds new starts, relaunches and judgment work; nothing to do.
   `owner fleet — quota ...` or `owner fleet — disk ...` follows: nothing to send, since `report`

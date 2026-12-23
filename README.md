@@ -157,6 +157,54 @@ CI row is then the only CI guard. It is the owner's standing authority; every ga
 to pass first. A flat config may give the mode as a `Mode: <word>` line in its
 `merge-mode` section.
 
+### Merging through your own tool
+
+`merge_command` (direct rows only, never with `merge_admin: true`) hands the final merge to a
+command of yours, such as a review tool that applies its own rules:
+
+```
+merge_command: /opt/bin/mytool merge {slug}#{pr} --sha {sha} --method {method}
+```
+
+Use the tool's absolute path. Every gate row still has to pass first. The command then runs in the same step that re-reads the
+fleet hold and lock, without a shell, and its exit code decides. Stu never falls back to
+`gh pr merge`.
+
+| Exit | Meaning | Stu |
+|---|---|---|
+| 0 | merged at that SHA, or already merged at it | confirms the landing |
+| 10 | needs the owner's approval in the tool | hands you the PR; the run goes on |
+| 2 | waiting on a review or CI | gates it again on a later cycle |
+| 1 | refused | fails the gate with the reason |
+| other | may or may not have merged | treats the outcome as unknown |
+
+The tool must:
+
+- print a reason on stdout for 10, 2 and 1. With no reason the outcome counts as unknown, because a
+  crash and a bad flag use the same exit codes;
+- finish within 90 seconds, never wait for CI, and leave no process running;
+- answer the same command with `--check` added, without merging, within 20 seconds;
+- run `stu-fleet hold status --config <config path>` before any merge it makes on its own, such as
+  when you approve a PR in it, and merge only on exit 0.
+
+After you approve a PR, or the tool merges it, the run confirms the landing and does its
+`when: landed` steps: at its next cycle, when a fleet with a live run next looks, or when you resume
+it with `/stu:run`. A PR that landed at a commit the gate did not pass is reported to you, not confirmed.
+
+**Permission rule.** The gate always writes the row name first, so one Claude Code allow rule per row
+covers the merge:
+
+```
+Bash(stu-fleet lock merge-row <row> *)
+```
+
+For a row without `merge_command` the gate writes `--slug` first:
+`Bash(stu-fleet lock merge-at --slug <owner/repo> *)`.
+
+**A path that does not change with the version.** The marketplace checkout,
+`~/.claude/plugins/marketplaces/<marketplace>/bin/stu-fleet`, stays put when the plugin updates. It can
+be newer than the installed version.
+
 ## Publishing safely
 
 For a repo whose pushes must be checked, the publish guard enforces at the push, not at the

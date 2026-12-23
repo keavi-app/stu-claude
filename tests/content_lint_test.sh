@@ -106,6 +106,16 @@ missing=$(need skills/run/SKILL.md PASSED_IDS HUMAN_MERGE_IDS TAGGED_IDS AFTER_P
   need agents/merge-gate.md HUMAN_MERGE HUMAN_PUSH 'TAG:' 'AFTER_PASS:')
 check_set "relay keys and gate outcomes are present" "$missing"
 
+# A waiting merge command is "not yet" to every reader, and the gate never merges around the command.
+missing=$(need agents/merge-gate.md 'merge-wait:' 'stu-fleet lock merge-row <name> --pr' 'OWNER <reason>' \
+    'WAITING <reason>' 'stu-fleet lock gated --slug' 'never merge another way' \
+    'merged before the gate passed it'
+  need agents/orchestrator.md 'merge-wait:' 'merged before the gate passed it' \
+    'Nor is one with a `HUMAN_MERGE:` value on a row with a `MERGE_COMMAND`'
+  need skills/run/SKILL.md 'merge-wait:' 'stu-fleet handed-over --objective' 'REOPENED (gate again'
+  need skills/fleet/SKILL.md 'handed over: <ids>' 'moved <slug>')
+check_set "the merge command's outcomes have a reader" "$missing"
+
 # The base-branch reading rule (J1) appears in the verifier and the scout.
 read -r J1 <<'EOF_J1'
 Read the base branch's files (`git fetch`, then `git show <remote>/<base>:<path>` or a fresh worktree), never the main checkout's working tree.
