@@ -1281,6 +1281,7 @@ def test_merge_command_key():
                 ("a redirect", "merge_command: %s 2>/dev/null" % good, "shell"),
                 ("a variable", "merge_command: $HOME/t {slug} {pr} {sha}", "shell"),
                 ("an env prefix", "merge_command: A=1 t {slug} {pr} {sha}", "shell"),
+                ("a relative path", "merge_command: ./tools/t {slug} {pr} {sha}", "absolute"),
                 ("an open quote", "merge_command: t '{slug} {pr} {sha}", "merge_command")):
             write(cfgp, "---\nowner: o\n%s\n---\n" % extra)
             rc, out, err = run(repo, env)
@@ -1320,6 +1321,8 @@ def test_run_home_from_config():
             check("run_home key", stu_env.config_run_home(c), os.path.join(home, "rh"))
             write(c, "---\nproject: pp\n---\n")
             check("project key", stu_env.config_run_home(c), os.path.join(home, ".stu", "pp"))
+            write(c, "---\nslug: acme/app\n---\n")
+            check("slug key", stu_env.config_run_home(c), os.path.join(home, ".stu", "acme-app"))
             h = os.path.join(home, ".stu", "named", "stu.md")
             os.makedirs(os.path.dirname(h))
             write(h, "---\nowner: o\n---\n")

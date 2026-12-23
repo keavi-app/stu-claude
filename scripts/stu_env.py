@@ -368,6 +368,8 @@ def merge_argv(command, values):
     if not argv:
         raise ConfigError("it is empty")
     argv[0] = os.path.expanduser(argv[0])
+    if "/" in argv[0] and not os.path.isabs(argv[0]):  # else it could run a script from the PR's worktree
+        raise ConfigError("%r depends on the current folder; write its absolute path" % argv[0])
     return argv
 
 
@@ -404,13 +406,15 @@ def config_run_home(path):
     if c["table"]:
         return os.path.join(_ex("~/.stu"), _slug(first.get("slug", ""), first["path"]))
     main = _config_checkout(c["path"])
+    if not main and (first.get("slug") or first.get("github_repo")):
+        return os.path.join(_ex("~/.stu"), _slug(first.get("slug") or first["github_repo"], ""))
     if main:
         slug = first.get("slug") or first.get("github_repo") or \
             _remote_info(main, first.get("remote") or "origin")[1] or \
             _github_repo(main, first.get("host") or "")
         return os.path.join(_ex("~/.stu"), _slug(slug, main))
-    raise ConfigError("%s does not say which run home it belongs to; add 'project:' or 'run_home:'"
-                      % c["path"])
+    raise ConfigError("%s does not say which run home it belongs to; add 'project:' (the PROJECT that "
+                      "stu-env prints in that repo) or 'run_home:'" % c["path"])
 
 
 def _fill_main(args):

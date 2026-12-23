@@ -166,7 +166,7 @@ command of yours, such as a review tool that applies its own rules:
 merge_command: /opt/bin/mytool merge {slug}#{pr} --sha {sha} --method {method}
 ```
 
-Every gate row still has to pass first. The command then runs in the same step that re-reads the
+Use the tool's absolute path. Every gate row still has to pass first. The command then runs in the same step that re-reads the
 fleet hold and lock, without a shell, and its exit code decides. Stu never falls back to
 `gh pr merge`.
 

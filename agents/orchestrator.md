@@ -562,7 +562,10 @@ landed.
 dispatch only when you have verified, this cycle, that the unit's head is still exactly that
 `<full sha>` (`git rev-parse` on the branch, or the forge's PR head). A head that moved, or a
 file for any other sha, is stale: dispatch the gate again. A saved return that is a fleet refusal is
-never relayed this way, whatever the sha.
+never relayed this way, whatever the sha. Nor is one with a `HUMAN_MERGE:` value on a row with a `MERGE_COMMAND`:
+a unit you hold with such a file was handed to the owner and is back because they approved it or it
+merged, with its head unchanged. Dispatch the gate, which merges it or confirms the landing; relaying the
+old return would close it again with neither done.
 
 ## A unit re-issued from an approval
 

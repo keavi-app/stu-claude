@@ -188,7 +188,8 @@ before anything is dispatched: a unit whose `after:` names a predecessor in anot
    closed units whose PR a row's `merge_command` handed to the owner, and prints nothing but `OK` when
    there are none. For each `READY <id> ...` line (the owner approved it, or it has merged) remove `<id>`
    from `Closed:` and its entry from `Passed:`, and add it to `Outstanding:`; the unit keeps its ID, and
-   its next gate dispatch merges it or confirms the landing and runs the `when: landed` steps. A
+   its next gate dispatch merges it or confirms the landing and runs the `when: landed` steps. Name
+   these ids in that cycle's dispatch as `REOPENED (gate again, never relay a saved gate file): <ids>`. A
    `MOVED <id> ...` line is a PR the gate did not pass at its present head: leave the unit closed and
    name it in the final message. `UNCHECKED` changes nothing; the next call tries again. A nonzero
    exit changes nothing either: go on, and say so in the morning line.

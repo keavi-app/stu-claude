@@ -110,8 +110,9 @@ check_set "relay keys and gate outcomes are present" "$missing"
 missing=$(need agents/merge-gate.md 'merge-wait:' 'stu-fleet lock merge-row <name> --pr' 'OWNER <reason>' \
     'WAITING <reason>' 'stu-fleet lock gated --slug' 'never merge another way' \
     'merged before the gate passed it'
-  need agents/orchestrator.md 'merge-wait:' 'merged before the gate passed it'
-  need skills/run/SKILL.md 'merge-wait:' 'stu-fleet handed-over --objective'
+  need agents/orchestrator.md 'merge-wait:' 'merged before the gate passed it' \
+    'Nor is one with a `HUMAN_MERGE:` value on a row with a `MERGE_COMMAND`'
+  need skills/run/SKILL.md 'merge-wait:' 'stu-fleet handed-over --objective' 'REOPENED (gate again'
   need skills/fleet/SKILL.md 'handed over: <ids>' 'moved <slug>')
 check_set "the merge command's outcomes have a reader" "$missing"
 

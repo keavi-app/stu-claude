@@ -1032,7 +1032,7 @@ merge command, one that checks the review, the risk score, CI and conflicts in c
   owner would hold the lock against every other PR.
 - **Not with `merge_admin`.** The command decides how it merges. Two authorities on one row would leave
   it unclear which one bypassed a rule.
-- **Never a fallback.** `merge-at` refuses a row that has the key, so an agent that falls back out of
+- **Never a fallback.** `merge-at` and `arm` refuse a row that has the key, so an agent that falls back out of
   habit is stopped by the script. The tests put a `gh` on the path that records every call.
 - **Exit 1, 2 and 10 count only with a reason on stdout.** A Python crash exits 1 and a bad flag
   exits 2. Read as "refused" and "waiting", a crash after the merge would free the lock on a PR that
@@ -1052,6 +1052,11 @@ merge command, one that checks the review, the risk score, CI and conflicts in c
   elsewhere was confirmed at whatever head it had. `merge-row` records the SHA before it runs, and a
   gate held by an extra row records it itself. With no record nothing is confirmed: the owner can
   approve in the tool before any gate ran, and that landing is a question for them.
+- **A saved gate return is not relayed for a reopened unit.** Its head has not moved, so the ordinary
+  relay rule would close it again on the old `HUMAN_MERGE:` and nothing would merge or confirm it.
+  Review found this, and that a fleet would then relaunch the run each time.
+- **A refusal leaves the gated SHA on record.** Every gate row passed at that commit; only the tool said
+  no. If the owner then merges that same commit by hand, the landing is confirmed.
 - **A flat config's key covers any slug.** Kept outside a checkout, such a config takes its repo from the current
   folder. Review found that `merge-at` run from elsewhere then missed the key and merged through the forge.
 - **What stays open.** A merge the tool makes on the owner's approval does not take the merge lock, and

@@ -12,7 +12,9 @@
   confirmed only at the commit the gate passed.
 - `stu-fleet` takes `--config PATH` and then reads the same hold and lock from any folder. The merge
   gate now passes it. `hold status` run from a folder with no Stu config used to print `HOLD none` and
-  exit 0 whatever hold was set; the hold and lock commands now exit 3 there.
+  exit 0 whatever hold was set; the hold and lock commands now exit 3 there. A one-repo config kept
+  outside its checkout and outside `~/.stu/<project>/` needs `project:`, `run_home:` or `slug:`, or the
+  gate's hold check exits 3 and says so.
 - The gate writes the `merge-at` flags in one fixed order, so one permission rule matches it.
 
 ## 0.2.40

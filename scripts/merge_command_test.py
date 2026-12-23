@@ -186,6 +186,9 @@ def test_merge_at_never_stands_in():
     for slug in (SLUG, SLUG.upper()):
         rc, out = e.run("lock", "merge-at", "--slug", slug, *act)
         check("merge-at refuses a merge_command row", (rc, out[0].startswith("ERROR merge-command")), (3, True))
+        for more in ((), ("--label", "x"), ("--label", "x", "--no-auto")):
+            rc, out = e.run("lock", "arm", "--slug", slug, *(act + more))
+            check("arm refuses it too %s" % (more,), (rc, out[0].startswith("ERROR merge-command")), (3, True))
     check("and merged nothing", (e.lines("forge-calls"), e.lines("calls")), ([], []))
     check("a sibling row is as before", e.run("lock", "merge-at", "--slug", "acme/other", *act)[0], 0)
     check("with the same forge call", e.lines("forge-calls"),
@@ -235,8 +238,11 @@ def test_gate_records_a_held_pass():
     check("a held pass alone is never `approved`", e.run("handed-over", "--objective", objective(e))[1], ["OK"])
     e.does(10, "risk 8")
     e.merge()
+    check("approved after the command's ask", e.run("handed-over", "--objective", objective(e))[1][0][:5], "READY")
     e.run("lock", "gated", *at, "--sha", SHA)
-    check("recording again keeps the command's ask", e.run("handed-over", "--objective", objective(e))[1][0][:5], "READY")
+    check("a PASS held elsewhere afterwards cannot loop it", e.run("handed-over", "--objective", objective(e))[1], ["OK"])
+    e.pr("merged")
+    check("its landing is still seen", e.run("handed-over", "--objective", objective(e))[1][0][:5], "READY")
 
 
 def objective(e, passed="app#1@%s#5@%s" % (SLUG, SHA), closed="app#1", merged="NONE"):

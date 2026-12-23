@@ -19,7 +19,8 @@
                                         command and whether a lock is needed come from the config
   stu-fleet lock gated --slug OWNER/REPO --pr N [--sha SHA]
                                         `GATED <sha>`: the SHA the gate last passed, or `GATED none`.
-                                        merge-row records it; --sha records a PASS held before it
+                                        merge-row records it; --sha records a PASS held before it,
+                                        after which `approved` waits for the command to ask again
   stu-fleet handed-over --objective PATH
                                         closed units whose PR was handed to the owner by
                                         merge-row and now needs the gate again
@@ -330,7 +331,7 @@ may still have reached the forge. The lock is marked as writing before the verb 
 only once its outcome is known.
 `lock merge-row` is `merge-at` for a row whose config sets `merge_command`, and `merge-at` refuses
 such a row (3), so the forge verb never stands in for the command. The command runs without a shell
-in the same locked step, and its exit code decides, with nothing ever tried after it:
+in the same locked step, and its exit code decides, with nothing ever tried after it (`arm` refuses such a row too):
   0   `MERGED <sha>`, `OK`, exit 0 (merged, or already merged at that SHA)
   10  `OWNER <reason>`, exit 14: the owner must approve it in the tool
   2   `WAITING <reason>`, exit 15: review or CI is not finished
@@ -946,6 +947,7 @@ def cmd_lock(sub, a):
                 raise Fail(EXIT_USAGE, "--sha must be the full 40 characters")
             with Locked(state_path(True)) as st:
                 record_gated(st.doc, a)
+                st.doc["gated"][gated_key(a["slug"], a["pr"])]["asks"] = 0  # held elsewhere: not the command's ask
                 st.save()
         rec = load(state_path(True))["gated"].get(gated_key(a["slug"], a["pr"]))
         print("GATED %s" % ((rec or {}).get("sha") or "none"))
@@ -958,7 +960,7 @@ def cmd_lock(sub, a):
         need(a, "method")
         if bool(a.get("token")) == bool(a.get("no-lock")):
             raise Fail(EXIT_USAGE, "give one of --token or --no-lock")
-        if sub == "merge-at" and command_rows()(a["slug"]):
+        if sub != "merge-row" and command_rows()(a["slug"]):
             print("ERROR merge-command %s merges through its merge_command; use stu-fleet lock merge-row" % a["slug"])
             return EXIT_ERROR
         with Locked(state_path(True)) as st:
