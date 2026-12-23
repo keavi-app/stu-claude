@@ -14,6 +14,16 @@
   stu-fleet lock merge-at --slug OWNER/REPO --pr N --sha SHA --method M [--admin] --token T|--no-lock
                                         run that stu-forge verb in the same locked step that
                                         re-reads the hold and the lock (--no-lock: the hold only)
+  stu-fleet lock merge-row ROW --pr N --sha SHA [--token T]
+                                        merge through the row's `merge_command`; the slug, method,
+                                        command and whether a lock is needed come from the config
+  stu-fleet lock gated --slug OWNER/REPO --pr N
+                                        `GATED <sha>`: the SHA the gate last passed to merge-row,
+                                        or `GATED none`
+  stu-fleet handed-over --objective PATH
+                                        closed units whose PR was handed to the owner by
+                                        merge-row and now needs the gate again
+  --config PATH                         on any form: use the Stu config at PATH, from any folder
 
   stu-fleet program check PROGRAM       parse and validate a fleet program file
   stu-fleet program new --issues N,N [--name NAME] [--quota N%|none] [--fable N%|none]
@@ -280,6 +290,8 @@ judgment are refused 13. A live run is never stopped. At the Fable cap a seat wh
 or `inherit` uses the `fallback` model (opus or sonnet; a Fable cap needs a `Models:` line). A failed quota reading is not a hold: `report` says once that the reading failed and the cap is not enforced. With a `Models:` header, `start`,
 `relaunch`, `judge` and `settle` lines end `| model: <m>`; the coordinator passes exactly that value.
 
+`next` first runs `handed-over` for every `done` run: one with a READY unit goes to `relaunch` with
+the stop `handed over: <ids>`, and `moved <slug> — <id> ...` is printed once per PR and SHA.
 `next` prints, in Runs order, `start|wait|settle|owner|relaunch|live|done <slug>` lines (`—`
 separates the reason). A queued run that would start, and a `relaunch` run, become
 `owner <slug> — cycle budget spent <used>/<limit>` or `owner <slug> — stop at <time> passed`
@@ -316,6 +328,22 @@ ended in OK, 3 otherwise. A verb past 90 seconds is killed and reported as
 `ERROR forge outcome unknown ...`, and so is one that died without its terminal line: its write
 may still have reached the forge. The lock is marked as writing before the verb starts and unmarked
 only once its outcome is known.
+`lock merge-row` is `merge-at` for a row whose config sets `merge_command`, and `merge-at` refuses
+such a row (3), so the forge verb never stands in for the command. The command runs without a shell
+in the same locked step, and its exit code decides, with nothing ever tried after it:
+  0   `MERGED <sha>`, `OK`, exit 0 (merged, or already merged at that SHA)
+  10  `OWNER <reason>`, exit 14: the owner must approve it in the tool
+  2   `WAITING <reason>`, exit 15: review or CI is not finished
+  1   `ERROR merge-refused <reason>`, exit 3
+  any other code, a timeout, or 1, 2 or 10 with nothing on stdout (a crash or a bad flag looks like
+  that): `ERROR forge outcome unknown ...`, exit 3, as for the forge verbs.
+`handed-over` reads the objective's `Passed:` entries for closed units on such rows, and prints
+`READY <id> <slug>#<pr>@<sha> merged|approved` or `MOVED <id> <slug>#<pr>@<sha> <why>`, then OK. merged: the
+forge shows it merged at the gated SHA. approved: it is open at that SHA, the command itself asked
+for the owner there, no hold is set, and the command with `--check` added now exits 0. After three
+asks at one SHA it stops reporting `approved`, so a tool that contradicts itself cannot loop a run.
+A PR it could not check is `UNCHECKED <id> ...`: nothing changes, and the next call tries again.
+
 `release --token` leaves alone a lock with another token, and one whose last forge write was started
 under another token (that PR may be armed), and one marked as writing. It prints what to do next:
 acting again under a new take settles it, and a revoke releases it. Without --token it releases by PR: for a
@@ -332,7 +360,7 @@ that write in it.
                                 findings go to <program>.sweep.json, read by `report`.
 
 The environment variables STU_FLEET_FILE, STU_FLEET_FORGE, STU_FLEET_NOW,
-STU_FLEET_ACT_TIMEOUT, STU_FLEET_LOCK_WAIT,
+STU_FLEET_ACT_TIMEOUT, STU_FLEET_CHECK_TIMEOUT, STU_FLEET_LOCK_WAIT,
 STU_FLEET_LABEL_GRACE, STU_FLEET_MAX_LANES, STU_FLEET_NONCE, STU_FLEET_NO_SWEEP (non-empty: `report`
 starts no sweep), STU_FLEET_SWEEP_COMMAND (replaces the sweep child's argv), STU_FLEET_LSOF,
 STU_FLEET_WORKTREES_DIR, STU_FLEET_LEDGER_DIR, STU_FLEET_CLEANUP_COMMAND and
@@ -345,7 +373,8 @@ flock (writes replace the file atomically) and never call the forge. `program ch
 
 Exit codes: 0 ok; 1 the program file or a supervisor return is invalid (BLOCKED lines);
 2 usage; 3 error (state file, run home, unreadable program, malformed board); 10 refused, hold
-set; 11 refused, lock held; 12 refused, holder not checkable on the forge; 13 refused, board
+set; 11 refused, lock held; 12 refused, holder not checkable on the forge; 14 the merge command needs
+the owner; 15 the merge command is waiting; 13 refused, board
 state (launching a run that is not queued, recording or idling a run that is not live, a negative cycle
 delta, requeuing from a state that cannot be requeued, relaunching a run the policy does not
 allow, a judgment job past its limit or Stop at, an objective with no `Run state:` to rewrite, `board draft` or `board settled` on a run in the wrong
@@ -371,6 +400,9 @@ from datetime import datetime, timezone
 
 EXIT_INVALID, EXIT_USAGE, EXIT_ERROR = 1, 2, 3
 EXIT_HOLD, EXIT_LOCKED, EXIT_FORGE, EXIT_BOARD = 10, 11, 12, 13
+EXIT_OWNER, EXIT_WAITING = 14, 15
+MAX_ASKS = 3  # `approved` is not reported again after the command asked this often at one SHA
+HANDED = "handed over: "
 FMT = "%Y-%m-%dT%H:%M:%SZ"
 DEFAULT_GRACE = 900  # seconds a lock may sit without its label before it counts as abandoned
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -397,7 +429,7 @@ def parse_stamp(text):
     return datetime.strptime(text, FMT).replace(tzinfo=timezone.utc).timestamp()
 
 
-def state_path():
+def state_path(strict=False):
     override = os.environ.get("STU_FLEET_FILE")
     if override:
         return override
@@ -405,9 +437,16 @@ def state_path():
     try:
         import stu_env
         try:
+            if os.environ.get("STU_CONFIG"):  # named: one run home, whatever the current folder is
+                path = os.path.expanduser(os.environ["STU_CONFIG"])
+                if not os.path.isfile(path):
+                    raise Fail(EXIT_ERROR, "config not found: %s" % path)
+                return os.path.join(stu_env.config_run_home(path), "merge-hold.json")
             try:
                 env = stu_env.resolve(require_config=True)
             except stu_env.NoConfig:
+                if strict:  # another project's empty state would read as "no hold"
+                    raise Fail(EXIT_ERROR, "no Stu config for this folder; name one with --config PATH")
                 env = stu_env.resolve(require_config=False)
         except stu_env.ConfigError as e:
             raise Fail(EXIT_ERROR, "cannot resolve RUN_HOME: %s" % e)
@@ -421,7 +460,7 @@ def state_path():
 
 
 def empty_state():
-    return {"hold": None, "lock": None, "landed_during_hold": []}
+    return {"hold": None, "lock": None, "landed_during_hold": [], "gated": {}}
 
 
 def load(path):
@@ -437,6 +476,8 @@ def load(path):
     except ValueError as e:
         raise Fail(EXIT_ERROR, "%s is not valid JSON (%s); fix or remove it" % (path, e))
     if not isinstance(doc, dict) or not isinstance(doc.get("landed_during_hold", []), list) \
+            or not isinstance(doc.get("gated", {}), dict) \
+            or not all(isinstance(g, dict) for g in doc.get("gated", {}).values()) \
             or not all(isinstance(doc.get(k), (dict, type(None))) for k in ("hold", "lock")):
         raise Fail(EXIT_ERROR, "%s has an unexpected shape; fix or remove it" % path)
     for k, v in empty_state().items():
@@ -554,6 +595,13 @@ def ref(h):
 
 def forge_state(slug, pr):
     """-> (state, labels, auto_merge_on) of one PR via stu-forge pr-state; raises Fail(EXIT_FORGE)."""
+    got = forge_pr(slug, pr)
+    labels = [] if got.get("LABELS", "-") == "-" else got["LABELS"].split(",")
+    return got["STATE"], labels, got.get("AUTO_MERGE") != "off"
+
+
+def forge_pr(slug, pr):
+    """-> {field: value} of one PR via stu-forge pr-state; raises Fail(EXIT_FORGE)."""
     cmd = os.environ.get("STU_FLEET_FORGE")  # tests only: a stand-in for stu-forge
     argv = ([cmd] if cmd else [sys.executable, os.path.join(HERE, "stu_forge.py")]) + \
         ["pr-state", "--slug", slug, "--pr", str(pr)]
@@ -572,8 +620,129 @@ def forge_state(slug, pr):
         got[k] = v
     if got.get("STATE") not in ("open", "merged", "closed"):
         raise Fail(EXIT_FORGE, "forge unreachable (no PR state)")
-    labels = [] if got.get("LABELS", "-") == "-" else got["LABELS"].split(",")
-    return got["STATE"], labels, got.get("AUTO_MERGE") != "off"
+    return got
+
+
+def gated_key(slug, pr):
+    return "%s#%s" % (slug.lower(), pr)
+
+
+def command_rows():
+    """-> {slug (lower case): row environment} of the config's rows that set `merge_command`; {} with
+    no config. A config that cannot be read is an error, never "no such rows"."""
+    sys.path.insert(0, HERE)
+    import stu_env
+    try:
+        named = os.environ.get("STU_CONFIG")
+        if named:
+            raw = stu_env._load(os.path.expanduser(named))["rows"]
+        else:
+            raw = stu_env.resolve(require_config=True, forge_lookup=False)["_ROWS"]
+        out = {}
+        for r in raw:
+            if (r.get("merge_command") or "").strip():
+                env = stu_env.resolve(repo=None if r.get("_flat") else r["name"])
+                out[env["REPO_SLUG"].lower()] = env
+        return out
+    except (stu_env.NoConfig, stu_env.NotInRepo):
+        return {}
+    except (stu_env.ConfigError, OSError) as e:
+        raise Fail(EXIT_ERROR, "cannot read the Stu config: %s" % e)
+
+
+def command_argv(env, pr, sha):
+    import stu_env
+    try:
+        return stu_env.merge_argv(env["MERGE_COMMAND"], {
+            "slug": env["REPO_SLUG"], "pr": str(pr), "sha": sha, "method": env["MERGE_METHOD"]})
+    except stu_env.ConfigError as e:
+        raise Fail(EXIT_ERROR, "merge_command: %s" % e)
+
+
+def merge_row(a):
+    """Fill `a` with what merge-at takes, from the row's config. -> the command's argv."""
+    need(a, "row", "pr", "sha")
+    sys.path.insert(0, HERE)
+    import stu_env
+    try:
+        env = stu_env.resolve(repo=a["row"])
+    except (stu_env.NoConfig, stu_env.NotInRepo, stu_env.ConfigError) as e:
+        raise Fail(EXIT_ERROR, "cannot resolve row %s: %s" % (a["row"], e))
+    if not env["MERGE_COMMAND"]:
+        raise Fail(EXIT_ERROR, "row %s has no merge_command; use lock merge-at" % a["row"])
+    if (env["MERGE_LOCK"] == "on") != bool(a.get("token")):
+        raise Fail(EXIT_USAGE, "merge_lock is %s, so %s" % (env["MERGE_LOCK"], (
+            "pass --token from lock take" if env["MERGE_LOCK"] == "on" else "pass no --token")))
+    if env["MERGE_LOCK"] != "on":
+        a["no-lock"] = True
+    a["slug"], a["method"] = env["REPO_SLUG"], env["MERGE_METHOD"]
+    return command_argv(env, a["pr"], a["sha"])
+
+
+def command_act(argv, sha, st):
+    """Run the row's merge command and print what its exit code means. -> (exit code, whether the
+    outcome is known). Like forge_act, the child shares the flock."""
+    limit = float(os.environ.get("STU_FLEET_ACT_TIMEOUT", "90"))
+    try:
+        p = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL,
+                             text=True, errors="replace", pass_fds=(st.fh.fileno(),), start_new_session=True)
+    except OSError as e:
+        print("ERROR merge-refused cannot run %s: %s" % (argv[0], e.strerror or e))
+        return EXIT_ERROR, True  # it never started, so nothing was merged
+    try:
+        st.note("%d %s" % (p.pid, " ".join(argv[1:])))
+    except OSError:
+        pass  # only the hung-write error loses its process group
+    try:
+        out, err = p.communicate(timeout=limit)
+        rc, why = p.returncode, "exited %d" % p.returncode
+    except subprocess.TimeoutExpired:
+        out, err, rc, why = "", "", None, "timed out"
+    said = " ".join(out.split())[:300]
+    known = rc == 0 or (rc in (1, 2, 10) and bool(said))
+    if not known:
+        try:
+            os.killpg(p.pid, signal.SIGKILL)
+        except OSError:
+            pass  # nothing left in it
+        p.communicate()
+        if rc in (1, 2, 10):
+            why += " and gave no reason on stdout"
+    try:
+        st.note("")
+    except OSError:
+        pass
+    sys.stderr.write(err)
+    if not known:
+        print("ERROR forge outcome unknown, merge_command %s%s" % (why, ": " + said if said else ""))
+        return EXIT_ERROR, False
+    if rc == 0:
+        print("MERGED %s\nOK" % sha)
+        return 0, True
+    word, code = {10: ("OWNER", EXIT_OWNER), 2: ("WAITING", EXIT_WAITING),
+                  1: ("ERROR merge-refused", EXIT_ERROR)}[rc]
+    print("%s %s" % (word, said))
+    return code, True
+
+
+def command_check(argv):
+    """-> True when the merge command, asked with --check, would merge now; None when it did not answer."""
+    limit = float(os.environ.get("STU_FLEET_CHECK_TIMEOUT", "20"))
+    try:
+        p = subprocess.Popen(argv + ["--check"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                             stdin=subprocess.DEVNULL, start_new_session=True)
+    except OSError:
+        return None
+    try:
+        rc = p.wait(timeout=limit)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(p.pid, signal.SIGKILL)
+        except OSError:
+            pass
+        p.wait()
+        return None
+    return True if rc == 0 else False if rc in (1, 2, 10) else None
 
 
 def forge_act(argv, st):
@@ -665,8 +834,8 @@ def hold_status(doc):
 
 def cmd_hold(sub, a):
     if sub == "status":  # read-only: no flock, no forge (writes replace the file atomically)
-        return hold_status(load(state_path()))
-    with Locked(state_path()) as st:
+        return hold_status(load(state_path(True)))
+    with Locked(state_path(True)) as st:
         doc = st.doc
         if sub == "set":
             if not a.get("reason"):
@@ -726,14 +895,14 @@ RELEASE_NEXT = ("NEXT re-gate that PR (a finished arm or merge-at settles it), o
 def cmd_lock(sub, a):
     check_ids(a)
     if sub == "status":
-        doc = load(state_path())
+        doc = load(state_path(True))
         lock = doc["lock"]
         print("LOCK none" if not lock else "LOCK %s %s since %s" % (
             ref(lock), lock.get("sha") or "-", lock.get("taken_at", "?")))
         return 0
     if sub == "release":
         need(a, "pr")
-        with Locked(state_path()) as st:
+        with Locked(state_path(True)) as st:
             lock = st.doc["lock"]
             if not lock or str(lock["pr"]) != a["pr"] or \
                     (a.get("slug") and lock["slug"] != a["slug"]):
@@ -754,12 +923,23 @@ def cmd_lock(sub, a):
             st.save()
             print("LOCK released %s" % ref(lock))
             return 0
+    if sub == "gated":
+        need(a, "slug", "pr")
+        rec = load(state_path(True))["gated"].get(gated_key(a["slug"], a["pr"]))
+        print("GATED %s" % ((rec or {}).get("sha") or "none"))
+        return 0
+    command = None
+    if sub == "merge-row":
+        command = merge_row(a)
     need(a, "slug", "pr", "sha")
-    if sub in ("arm", "merge-at"):
+    if sub in ("arm", "merge-at", "merge-row"):
         need(a, "method")
         if bool(a.get("token")) == bool(a.get("no-lock")):
             raise Fail(EXIT_USAGE, "give one of --token or --no-lock")
-        with Locked(state_path()) as st:
+        if sub == "merge-at" and a["slug"].lower() in command_rows():
+            print("ERROR merge-command %s merges through its merge_command; use stu-fleet lock merge-row" % a["slug"])
+            return EXIT_ERROR
+        with Locked(state_path(True)) as st:
             doc, lock = st.doc, st.doc["lock"]
             if doc["hold"] is not None:
                 return refuse(EXIT_HOLD, "fleet-hold: %s" % doc["hold"]["reason"])
@@ -770,6 +950,24 @@ def cmd_lock(sub, a):
                     return refuse(EXIT_LOCKED, "fleet-lock: no longer held by %s at %s" % (ref(a), a["sha"]))
                 lock["acted"], lock["writing"] = a["token"], True  # on disk before the write starts
                 st.save()
+            if command:
+                key = gated_key(a["slug"], a["pr"])
+                was = doc["gated"].get(key, {})
+                doc["gated"][key] = {"sha": a["sha"], "at": stamp(),
+                                     "asks": was.get("asks", 0) if was.get("sha") == a["sha"] else 0}
+                for old in sorted(doc["gated"], key=lambda k: doc["gated"][k].get("at", ""))[:-500]:
+                    del doc["gated"][old]
+                st.save()
+                code, known = command_act(command, a["sha"], st)
+                if code == EXIT_OWNER:
+                    doc["gated"][key]["asks"] += 1
+                if known and not a.get("no-lock"):
+                    del lock["writing"]
+                try:
+                    st.save()
+                except OSError:
+                    pass  # stricter, never looser: the lock stays marked, the ask goes uncounted
+                return code
             argv = [sub]
             for k in ("slug", "pr", "sha", "method", "label"):
                 if a.get(k):
@@ -786,7 +984,7 @@ def cmd_lock(sub, a):
                 except OSError:
                     pass  # still marked as writing: only stricter
             return code
-    with Locked(state_path()) as st:
+    with Locked(state_path(True)) as st:
         doc, lock = st.doc, st.doc["lock"]
         same = lock and lock["slug"] == a["slug"] and str(lock["pr"]) == a["pr"]
         if lock and not same:
@@ -2508,6 +2706,8 @@ def cmd_board(sub, a):
             if bad:
                 return refuse(EXIT_BOARD, bad)
             nonce = begin_launch(run, b)
+            if b["stop"].startswith(HANDED):  # closing these again is progress to the loop guard
+                b["closed"] = max(0, b["closed"] - len(b["stop"][len(HANDED):].split(", ")))
         elif sub == "check-start":
             if b["state"] != "check":
                 return refuse(EXIT_BOARD, "fleet-board: %s is %s, not check" % (run["slug"], b["state"]))
@@ -3225,15 +3425,115 @@ def lane_cap(prog):
     return min(cap, limit) if limit else cap
 
 
+PASSED_ENTRY = r"(\S+)@([^@/\s]+/[^@#\s]+)#([0-9]+)@([0-9a-f]{40})"
+
+
+def handed_over(path):
+    """-> [(word, unit id, slug, pr, sha, why)] for the objective's closed units whose PR waits on the
+    owner on a merge_command row; word is READY, MOVED or UNCHECKED."""
+    lines = read_text(path, "objective").splitlines()
+    facts, last = scoreboard_facts(path), {}
+    if facts is None:
+        raise Fail(EXIT_ERROR, "%s has no '## Scoreboard'" % path)
+    for blk in _sb_blocks(lines):
+        f = _field_at(lines, blk, "Passed")
+        for item in (f[1] if f else []):
+            m = re.fullmatch(PASSED_ENTRY, item)
+            if m:
+                last[m.group(1)] = m.groups()[1:]  # the latest pass of a unit gated twice
+    last = {u: v for u, v in last.items() if u in facts["closed"] and u not in facts["merged"]
+            and u not in facts["dropped"]}
+    rows_ = command_rows() if last else {}
+    out = []
+    for uid, (slug, pr, sha) in last.items():
+        env = rows_.get(slug.lower())
+        if not env:
+            continue
+        doc = load(state_path(True))
+        try:
+            got = forge_pr(slug, pr)
+        except Fail as e:
+            out.append(("UNCHECKED", uid, slug, pr, sha, e.msg))
+            continue
+        if got["STATE"] == "closed":
+            continue
+        if got.get("HEAD_SHA") != sha:
+            out.append(("MOVED", uid, slug, pr, sha, "%s at %s, which the gate did not pass" % (
+                "merged" if got["STATE"] == "merged" else "open", got.get("HEAD_SHA") or "an unknown head")))
+            continue
+        if got["STATE"] == "merged":
+            out.append(("READY", uid, slug, pr, sha, "merged"))
+            continue
+        rec = doc["gated"].get(gated_key(slug, pr)) or {}
+        if doc["hold"] is not None or rec.get("sha") != sha or not 0 < rec.get("asks", 0) < MAX_ASKS:
+            continue
+        said = command_check(command_argv(env, pr, sha))
+        if said is None:
+            out.append(("UNCHECKED", uid, slug, pr, sha, "the merge command's --check did not answer"))
+        elif said:
+            out.append(("READY", uid, slug, pr, sha, "approved"))
+    return out
+
+
+def cmd_handed_over(sub, a):
+    need(a, "objective")
+    for word, uid, slug, pr, sha, why in handed_over(a["objective"]):
+        print("%s %s %s#%s@%s %s" % (word, uid, slug, pr, sha, why))
+    print("OK")
+    return 0
+
+
+def reopen_handed_over(program):
+    """Move each `done` run whose handed-over PR was approved or merged to `relaunch`. -> the lines
+    `next` prints about the PRs it could not move. The forge and the command run outside the lock."""
+    prog = load_program(program)
+    ready, lines = {}, []
+    for r, b in zip(prog["runs"], effective_board(prog)):
+        if b["state"] != "done" or b["stop"].startswith("check:"):
+            continue
+        try:
+            found = handed_over(r["objective"])
+        except Fail as e:
+            lines.append("handed-over: %s not checked \u2014 %s" % (r["slug"], e.msg))
+            continue
+        ids = [x[1] for x in found if x[0] == "READY"]
+        if ids:
+            ready[r["slug"]] = HANDED + ", ".join(ids)
+        for word, uid, slug, pr, sha, why in found:
+            if word == "UNCHECKED":
+                lines.append("handed-over: %s %s not checked \u2014 %s" % (r["slug"], uid, why))
+            elif word == "MOVED" and say_moved_once(slug, pr, why):
+                lines.append("moved %s \u2014 %s %s#%s %s" % (r["slug"], uid, slug, pr, why))
+    if ready:
+        with ProgramLocked(program) as st:
+            board = effective_board(st.prog)
+            for b in board:
+                if b["state"] == "done" and b["slug"] in ready:
+                    b["state"], b["stop"] = "relaunch", ready[b["slug"]]
+            st.write(board)
+    return lines
+
+
+def say_moved_once(slug, pr, why):
+    with Locked(state_path()) as st:
+        rec = st.doc["gated"].setdefault(gated_key(slug, pr), {"at": stamp()})
+        if rec.get("moved") == why:
+            return False
+        rec["moved"] = why
+        st.save()
+        return True
+
+
 def cmd_next(sub, a):
     """One decision line per run and job, then hold, lanes and limits. Limit notices are `report`'s."""
     prog = load_program(a["program"])
     rc = need_valid(prog)
     if rc:
         return rc
+    lines = reopen_handed_over(a["program"])
+    prog = load_program(a["program"])
     cap = lane_cap(prog)
     code = 0
-    lines = []
     with Locked(state_path()) as st:  # release by observation, the one write
         lock = st.doc["lock"]
         if lock:
@@ -4229,6 +4529,9 @@ SPEC = {
     ("lock", "status"): ((), ()),
     ("lock", "arm"): (("slug", "pr", "sha", "method", "label", "token"), ("no-auto", "no-lock")),
     ("lock", "merge-at"): (("slug", "pr", "sha", "method", "token"), ("no-lock", "admin")),
+    ("lock", "merge-row"): (("pr", "sha", "token"), ()),
+    ("lock", "gated"): (("slug", "pr"), ()),
+    ("handed-over", None): (("objective",), ()),
 }
 # commands whose first argument after the subcommand is the program file
 PROGRAM_SPEC = {
@@ -4259,14 +4562,15 @@ PROGRAM_SPEC = {
     ("ask", "add"): (("key", "title", "file"), ()),
     ("ask", "close"): (("id",), ()),
 }
-USAGE = ("usage: stu-fleet hold set|clear|status | lock take|release|status|arm|merge-at [flags] | "
+USAGE = ("usage: stu-fleet hold set|clear|status | lock take|release|status|arm|merge-at|merge-row ROW|gated [flags] | "
+         "handed-over --objective P | "
          "program check P | program new --issues N,N|--objective PATH [--lanes N] [--name NAME] [--quota N%|none] [--fable N%|none] [--models LINE] [--disk NG|none] | board show|launch|record|requeue|idle|relaunch|check-start|checked|judgment|judged|verdict|draft|settled|set-cap|set-budget|set-limit P [flags] | spend P | actuals P | next P | "
          "brief P | answer P --line TEXT | report P [--open] [--hold-briefs] [--sent ID] | sweep P | "
          "ask add P --key K [--title T] --file F | ask close P --id Q<n>")
 
 
 def parse(argv):
-    if argv and argv[0] in ("spend", "next", "actuals", "brief", "answer", "report", "sweep"):
+    if argv and argv[0] in ("spend", "next", "actuals", "brief", "answer", "report", "sweep", "handed-over"):
         key, rest = (argv[0], None), argv[1:]
     elif len(argv) >= 2 and (argv[0], argv[1]) in PROGRAM_SPEC:
         key, rest = (argv[0], argv[1]), argv[2:]
@@ -4281,6 +4585,10 @@ def parse(argv):
             raise Fail(EXIT_USAGE, "%s needs the program file path" % " ".join(
                 x for x in key if x))
         a["program"], rest = rest[0], rest[1:]
+    if key == ("lock", "merge-row"):  # the row comes first, so one permission rule can name it
+        if not rest or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", rest[0]):
+            raise Fail(EXIT_USAGE, "lock merge-row needs the row name first")
+        a["row"], rest = rest[0], rest[1:]
     while i < len(rest):
         tok = rest[i]
         name = tok[2:] if tok.startswith("--") else ""
@@ -4299,7 +4607,8 @@ def parse(argv):
 
 DISPATCH = {"hold": cmd_hold, "lock": cmd_lock, "program": cmd_program, "board": cmd_board,
             "spend": cmd_spend, "actuals": cmd_actuals, "next": cmd_next, "brief": cmd_brief,
-            "answer": cmd_answer, "report": cmd_report, "ask": cmd_ask, "sweep": cmd_sweep}
+            "answer": cmd_answer, "report": cmd_report, "ask": cmd_ask, "sweep": cmd_sweep,
+            "handed-over": cmd_handed_over}
 
 
 def main(argv):
@@ -4308,6 +4617,12 @@ def main(argv):
             sys.stdout.reconfigure(encoding="utf-8")
         except AttributeError:
             pass
+        sys.path.insert(0, HERE)
+        import stu_env
+        try:
+            argv = stu_env.take_config_flag(argv)
+        except stu_env.UsageError as e:
+            raise Fail(EXIT_USAGE, "%s" % e)
         group, sub, a = parse(argv)
         return DISPATCH[group](sub, a)
     except Fail as e:

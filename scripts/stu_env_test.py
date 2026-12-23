@@ -1257,6 +1257,91 @@ def test_merge_admin_key():
                   (3, True, True))
 
 
+
+def test_merge_command_key():
+    """`merge_command` is a row key for a direct row: checked when the config is read, not at the merge."""
+    good = "/opt/bin/mergetool merge {slug}#{pr} --sha {sha} --method {method}"
+    with tempfile.TemporaryDirectory() as tmp:
+        home, repo, gh = setup(tmp)
+        cfgp = os.path.join(repo, ".claude", "stu.md")
+        env = env_for(home, gh)
+        write(cfgp, "---\nowner: o\n---\n")
+        check("MERGE_COMMAND default empty", parse(run(repo, env)[1]).get("MERGE_COMMAND"), "")
+        write(cfgp, "---\nowner: o\nmerge_command: %s\n---\n" % good)
+        rc, out, err = run(repo, env, "--json")
+        check("MERGE_COMMAND exported unfilled", (rc, json.loads(out).get("MERGE_COMMAND")), (0, good))
+        for name, extra, want in (
+                ("with merge_admin", "merge_command: %s\nmerge_admin: true" % good, "merge_admin"),
+                ("no {pr}", "merge_command: t {slug} --sha {sha}", "{pr}"),
+                ("no {sha}", "merge_command: t {slug}#{pr}", "{sha}"),
+                ("no {slug}", "merge_command: t {pr} {sha}", "{slug}"),
+                ("unknown placeholder", "merge_command: %s {base}" % good, "{base}"),
+                ("placeholder written the shell way", "merge_command: t {slug} {pr} {sha} ${method}", "method"),
+                ("a pipe", "merge_command: %s | tee log" % good, "shell"),
+                ("a redirect", "merge_command: %s 2>/dev/null" % good, "shell"),
+                ("a variable", "merge_command: $HOME/t {slug} {pr} {sha}", "shell"),
+                ("an env prefix", "merge_command: A=1 t {slug} {pr} {sha}", "shell"),
+                ("an open quote", "merge_command: t '{slug} {pr} {sha}", "merge_command")):
+            write(cfgp, "---\nowner: o\n%s\n---\n" % extra)
+            rc, out, err = run(repo, env)
+            check("merge_command refused: " + name, (rc, "merge_command" in err, want in err), (3, True, True))
+        write(cfgp, "---\nowner: o\nmerge_command: %s\n---\n\n## merge-mode\nMode: label-handoff\n" % good)
+        rc, out, err = run(repo, env)
+        check("merge_command flat non-direct", (rc, "merge_command" in err, "label-handoff" in err), (3, True, True))
+    with tempfile.TemporaryDirectory() as tmp:
+        home, app, lib, gh, extra, cfg = fam_setup(tmp, app_over={"merge_command": good})
+        for repo_name, want in (("app", good), ("lib", "")):
+            rc, out, err = run(app, env_for(home, gh, **extra), "--repo", repo_name, "--json")
+            check("MERGE_COMMAND per row %s" % repo_name, (rc, json.loads(out)["MERGE_COMMAND"]), (0, want))
+    check("fill still refuses {method}", stu_env_fill_error("x {method}"), True)
+    check("fill still leaves ${method} alone", stu_env.fill("x ${method}", {}), "x ${method}")
+
+
+def stu_env_fill_error(cmd):
+    try:
+        stu_env.fill(cmd, {"method": "squash"})
+    except stu_env.ConfigError:
+        return True
+    return False
+
+
+def test_run_home_from_config():
+    """config_run_home names one run home whatever folder it runs in, or refuses."""
+    with tempfile.TemporaryDirectory() as tmp:
+        home, repo, gh = setup(tmp)
+        old = dict(os.environ)
+        cwd = os.getcwd()
+        os.environ.update(env_for(home, gh))
+        os.environ.pop("STU_CONFIG", None)
+        try:
+            os.chdir(tmp)
+            c = os.path.join(tmp, "c.md")
+            write(c, "---\nrun_home: ~/rh\n---\n")
+            check("run_home key", stu_env.config_run_home(c), os.path.join(home, "rh"))
+            write(c, "---\nproject: pp\n---\n")
+            check("project key", stu_env.config_run_home(c), os.path.join(home, ".stu", "pp"))
+            h = os.path.join(home, ".stu", "named", "stu.md")
+            os.makedirs(os.path.dirname(h))
+            write(h, "---\nowner: o\n---\n")
+            check("a config under ~/.stu", stu_env.config_run_home(h), os.path.join(home, ".stu", "named"))
+            write(c, "---\nowner: o\n---\n")
+            try:
+                stu_env.config_run_home(c)
+                got = "no error"
+            except stu_env.ConfigError:
+                got = "refused"
+            check("a config that names no run home is refused", got, "refused")
+            local = os.path.join(repo, ".claude", "stu.md")
+            write(local, "---\nowner: o\n---\n")
+            here = stu_env.config_run_home(local)
+            os.chdir(repo)
+            check("a checkout's own config matches stu-env", here, stu_env.resolve()["RUN_HOME"])
+        finally:
+            os.chdir(cwd)
+            os.environ.clear()
+            os.environ.update(old)
+
+
 for t in (test_review_round_one, test_flat_config_equivalence, test_flat_merge_mode, test_flat_frontmatter_row_keys,
           test_family_resolution, test_prefix_collision, test_two_claims,
           test_mandatory_and_structure, test_sibling_isolation, test_family_only_section_from_sibling, test_judgment_model_family_only, test_exit_codes,
@@ -1268,7 +1353,8 @@ for t in (test_review_round_one, test_flat_config_equivalence, test_flat_merge_m
           test_lookup_order, test_frontmatter_overrides, test_section_body,
           test_shell_safety, test_offline_origin_and_home_lookup,
           test_home_lookup_hash_slug_fallback, test_stu_config_missing,
-          test_bom_unclosed_and_exact_section, test_section_comments_and_triage_extra, test_merge_lock_key, test_fleet_max_lanes_key, test_owner_hold_key, test_quota_command_key, test_cleanup_keys, test_epic_keys, test_ledger_keys, test_merge_admin_key):
+          test_bom_unclosed_and_exact_section, test_section_comments_and_triage_extra, test_merge_lock_key, test_fleet_max_lanes_key, test_owner_hold_key, test_quota_command_key, test_cleanup_keys, test_epic_keys, test_ledger_keys, test_merge_admin_key,
+          test_merge_command_key, test_run_home_from_config):
     t()
 
 if FAILURES:

@@ -87,6 +87,14 @@ triage_extra:
 #                                   a required approval the owner cannot give their own PR). It
 #                                   is the owner's standing authority to bypass; every gate row
 #                                   still has to pass first. Never used for auto-merge
+#   merge_command:                  direct merge mode only, not with merge_admin. A command that
+#                                   makes the merge in place of the forge, for an outside tool that
+#                                   decides whether the PR may land. {slug}, {pr} and {sha} are
+#                                   required, {method} optional. One plain command, no shell. Exit
+#                                   0 merged, 10 needs the owner's approval, 2 waiting, 1 refused,
+#                                   anything else unknown; a reason on stdout for 10, 2 and 1. With
+#                                   --check added it must only answer. Example:
+#                                   /opt/bin/mytool merge {slug}#{pr} --sha {sha} --method {method}
 ---
 
 <!--

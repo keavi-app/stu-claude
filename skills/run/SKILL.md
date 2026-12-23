@@ -183,6 +183,15 @@ before anything is dispatched: a unit whose `after:` names a predecessor in anot
    `Awaiting approval:`, add it to `Outstanding:`, and record `Approved: <id>@<sha>`. The unit keeps
    its ID and is dispatched as a push unit (its approval is on record, so the gate's second leg
    runs). An approved unit is therefore outstanding for the tests below.
+   **Then handed-over PRs**, here and again before you dispatch each later cycle ("On `CONTINUE`"):
+   run `stu-fleet handed-over --objective <objective path> --config <CONFIG_PATH>`. It looks only at
+   closed units whose PR a row's `merge_command` handed to the owner, and prints nothing but `OK` when
+   there are none. For each `READY <id> ...` line (the owner approved it, or it has merged) remove `<id>`
+   from `Closed:` and its entry from `Passed:`, and add it to `Outstanding:`; the unit keeps its ID, and
+   its next gate dispatch merges it or confirms the landing and runs the `when: landed` steps. A
+   `MOVED <id> ...` line is a PR the gate did not pass at its present head: leave the unit closed and
+   name it in the final message. `UNCHECKED` changes nothing; the next call tries again. A nonzero
+   exit changes nothing either: go on, and say so in the morning line.
 5. Dispatch every lane with outstanding units, carrying both paths and the verdict; in the same
    message set `Run state:` and each dispatched lane's `Lane state:` to `running` (a lane with
    nothing outstanding keeps `Lane state: stopped`). **A lane whose only open units are Waiting**
@@ -550,7 +559,7 @@ closing table above:
   `READY_IDS`, until it lands.
 - **report-only row** (`mode: pr-only`) — `PASSED_IDS`.
 - **a held PR on a `direct` or `label-handoff` row** (not before-push) — `HUMAN_MERGE_IDS`: an
-  extra gate row's `hold` turned the gate's PASS into the owner's merge. It closes the unit as
+  extra gate row's `hold`, or the row's `merge_command`, turned the gate's PASS into the owner's merge. It closes the unit as
   report-only does; the PR awaits a human merge, it did not fail.
 - **a row with `before-push`** — `APPROVAL_IDS` (leg 1) or, on a report-only row, `PASSED_IDS`
   (leg 2). `MERGED_IDS` and `READY_IDS` never close it.
@@ -763,12 +772,12 @@ Set operations on IDs you already hold; none requires reading anything.
      <ids>`. **A split made only to satisfy check 5 is a finding** (record it in the handoff
      append), and you never tell an orchestrator to split to avoid this check.
 
-   - **A fleet merge hold or lock.** A gate refused by the fleet (`REASON` beginning
-     `fleet-hold:` or `fleet-lock:`) is not a gate failure: its unit stays in `REMAINING_IDS` and
+   - **A fleet merge hold or lock, or a waiting merge command.** A gate refused by the fleet or told to
+     wait by the row's merge command (`REASON` beginning `fleet-hold:`, `fleet-lock:` or `merge-wait:`) is not a gate failure: its unit stays in `REMAINING_IDS` and
      is re-gated on a later cycle. The orchestrator's schema does not carry gate reasons, so read
      the unit's saved gate return, `<run-dir>/gate/<id>@<sha>.txt`, which counts only when the
      unit's gate was dispatched THIS cycle and the file's last line is a `REASON:` beginning
-     `fleet-hold:` or `fleet-lock:`. The file is overwritten per dispatch and carries no cycle
+     `fleet-hold:`, `fleet-lock:` or `merge-wait:`. The file is overwritten per dispatch and carries no cycle
      marker, so a file left from an earlier cycle at the same sha never counts. **A unit with such a
      refusal does not count toward either trigger; the carve-out holds only while every unit in
      `REMAINING_IDS` that is not parked, waiting or in `READY_IDS` has one.** One ordinary
@@ -927,7 +936,8 @@ that return is CI's health at the merged SHA, a base-branch finding recorded wit
 scoreboard.
 
 **On `CONTINUE`:** decrement the cycle cap, append one line to the handoff, **write the scoreboard
-back to the objective file**, verify the premise, dispatch the next cycle.
+back to the objective file**, check for handed-over PRs (Resume step 4), verify the premise, dispatch
+the next cycle.
 
 **What the scoreboard write-back does with an accepted return** (line names and grammar are the
 format block's). `Merged:`, `Readied:`, `Passed:` and `Tagged:` accumulate: append this return's
@@ -992,6 +1002,12 @@ Next up, settle in a new session with:
 
 /stu:settle <objective path>
 ```
+
+**PRs handed to the owner.** When a unit closed by `HUMAN_MERGE_IDS` is on a row with a
+`merge_command` and has no `Merged:` entry, list it under `approve in your merge tool:` as
+`<slug>#<pr>`, in every one of the endings above, and add that `/stu:run <Last handoff path>` after
+approving confirms the landing and runs its steps. Under a fleet the coordinator picks the approval up
+itself while any run is live.
 
 **The command stands alone.** The owner copies it with a triple-click, which takes the whole
 line. Print it as its own paragraph, a blank line above it, with nothing else on its line: no

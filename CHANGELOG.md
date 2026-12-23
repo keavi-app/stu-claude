@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.2.41
+
+- A `direct` row can hand the final merge to your own tool with the new row key `merge_command`. The
+  tool can merge, refuse, say it is waiting, or ask for your approval, and Stu never falls back to
+  `gh pr merge`. The gate runs it as `stu-fleet lock merge-row <row> --pr N --sha SHA`, in the same
+  step that re-reads the hold and the lock. The key is a config error with `merge_admin: true` or on
+  another merge mode. Rows without it merge as before. See "Merging through your own tool" in the README.
+- A PR such a tool handed to you is picked up again once you approve it or it merges: by its run, by a
+  fleet that still has a live run (which relaunches the finished one), or when you resume. The landing is
+  confirmed only at the commit the gate passed.
+- `stu-fleet` takes `--config PATH` and then reads the same hold and lock from any folder. The merge
+  gate now passes it. `hold status` run from a folder with no Stu config used to print `HOLD none` and
+  exit 0 whatever hold was set; the hold and lock commands now exit 3 there.
+- The gate writes the `merge-at` flags in one fixed order, so one permission rule matches it.
+
 ## 0.2.40
 
 - A resumed run no longer stops for you when its handoff's `PREMISE:` line is true but carries

@@ -466,7 +466,8 @@ identification only; the gate verifies both and without them returns `not in sco
   owner to act on.
 - **a hold, on a direct or label-handoff PR** — when an extra gate row's `hold:` matches, the gate
   takes the report-only path instead of its mode's action: `HUMAN_MERGE:` with `REASON: held:
-  ...`. Relay it as `HUMAN_MERGE_IDS` ("Relaying a gate return"); it is not a protocol error.
+  ...`. The same return comes from a row whose `MERGE_COMMAND` needs the owner's approval.
+  Relay it as `HUMAN_MERGE_IDS` ("Relaying a gate return"); it is not a protocol error.
 - **direct-push** — a branch dispatch (no PR): on PASS the gate pushes the reviewed SHA to the
   base itself and returns `LANDED: <sha>`.
 - **before-push** — a branch dispatch (no PR) for a row whose `HUMAN_CHECKPOINTS` contains
@@ -502,7 +503,8 @@ verdict says; a `FAIL` there is a finding about the base branch's CI health, rec
 
 **A refused gate is not a failed gate.** A gate `FAIL` whose `REASON` begins `fleet-hold:` or
 `fleet-lock:` means the fleet's merge hold is set, another PR holds the fleet lock, or the gate's own lock was revoked before it acted (`merge-gate.md`,
-"Fleet hold and lock"). The unit stays in `REMAINING_IDS`: not parked, not `CLOSED_IDS`, no finding,
+"Fleet hold and lock"). One that begins `merge-wait:` means the row's merge command is waiting for a
+review or CI to finish. Either way the unit stays in `REMAINING_IDS`: not parked, not `CLOSED_IDS`, no finding,
 no escalation, and it does not count toward non-convergence (run skill, check 5). Dispatch its gate
 again on a later cycle, never again in the same cycle, and never relay a saved gate file for it
 (a refusal says nothing about the evidence): the return you save to `<run-dir>/gate/` is
@@ -525,7 +527,7 @@ You copy and transform; you never judge. Every SHA is the full 40-hex form. The 
 - `PASSED_IDS`: from `HUMAN_MERGE: <slug>#<pr> at <sha>` -> `<id>@<slug>#<pr>@<sha>`, on a
   report-only row.
 - `HUMAN_MERGE_IDS`: the same `HUMAN_MERGE:` line, same shape, on a direct or label-handoff row:
-  an extra gate row held the PR for the owner to merge (`REASON: held: ...`). It closes the unit.
+  an extra gate row, or the row's merge command, held the PR for the owner to merge (`REASON: held: ...`). It closes the unit.
 - `TAGGED_IDS`: from `TAG: <name> -> <sha>` -> `<id>=<name>@<sha>`.
 - `AFTER_PASS_FAILED`: from `AFTER_PASS: <step>: failed <reason>` -> `<id> <step>` (the reason is
   dropped). Take only a line whose status token after `<step>: ` is exactly `failed`;

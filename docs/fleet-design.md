@@ -448,6 +448,15 @@ project itself) at most every 30 minutes with a timeout; `cleanup_disposable`
 adds names to the ignored directories a removal may delete. State is `<program>.sweep.json`, the log is
 `<program>.sweep.log`. The full design is `docs/superpowers/specs/2026-12-01-fleet-wave-cleanup-design.md`.
 
+### Handed-over PRs (0.2.41)
+
+On a row with `merge_command`, a PR can wait for the owner's approval in an outside tool after its run
+is `done`. `next` therefore runs the `handed-over` check for every `done` run before it decides. A run
+with a PR that was approved, or merged at the SHA the gate passed, goes to `relaunch` with the stop
+`handed over: <ids>`, under the usual lane and budget limits, and the loop guard counts closing those
+units again as progress. Runs with no such PR cost no forge call. Nothing polls: with every run
+finished, the owner's resume does it.
+
 ### Issue epics (0.2.29)
 
 Off unless the Stu config sets `epic_label` (family-only; `issue_project` optionally names the board

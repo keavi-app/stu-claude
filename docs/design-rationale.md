@@ -1019,6 +1019,43 @@ to do.
   takes no `--admin`, and `stu-env` refuses the key on any other merge mode rather than ignoring
   it, so an owner who set it on a label-handoff row is told it does nothing there.
 
+## A direct row can merge through an outside command (0.2.41)
+
+An owner's unattended run passed every gate row and then stopped, because the agent runtime's own
+permission check sometimes refused the `--admin` merge. A permission rule helped only when the flags
+came in the order it expected, and agents varied it. The same owner had a review tool gaining its own
+merge command, one that checks the review, the risk score, CI and conflicts in code.
+
+- **A key, not `label-handoff`.** With the tool as auto-merge actor nothing new is needed in stu, but
+  something must run the tool: that mode fits a service that watches for a label. For a one-shot
+  command its refusal would never reach the gate, and with the merge lock on, a PR waiting for the
+  owner would hold the lock against every other PR.
+- **Not with `merge_admin`.** The command decides how it merges. Two authorities on one row would leave
+  it unclear which one bypassed a rule.
+- **Never a fallback.** `merge-at` refuses a row that has the key, so an agent that falls back out of
+  habit is stopped by the script. The tests put a `gh` on the path that records every call.
+- **Exit 1, 2 and 10 count only with a reason on stdout.** A Python crash exits 1 and a bad flag
+  exits 2. Read as "refused" and "waiting", a crash after the merge would free the lock on a PR that
+  landed, and a mistyped config line would be retried until the cycle cap.
+- **`stu-fleet` exits 14 and 15, not the tool's 10 and 2.** 10 already means "hold set" there.
+- **The row name comes first and the rest comes from config,** so a permission rule names the row and
+  no flag order can miss it.
+- **A handed-over PR closes its unit, and is looked at again.** Closing it keeps the reason given under
+  "Gate rows get placeholders and a hold outcome": a run must not wait on a decision it handed away.
+  But this owner approves in the tool, which merges at once, and nothing then ran the
+  `when: landed` steps. `stu-fleet handed-over` finds such PRs for a live run, a resumed one and,
+  through `next`, a finished run in a busy fleet.
+- **`approved` needs the command's own ask on record, and stops after three.** An extra gate row can
+  hold a PR the command would merge. Without the record, that PR would be gated, held, found
+  approved and gated again for ever.
+- **The gated SHA is kept by the script.** A direct row leaves no provenance comment, so a PR merged
+  elsewhere was confirmed at whatever head it had. `merge-row` records the SHA before it runs.
+- **What stays open.** A merge the tool makes on the owner's approval does not take the merge lock, and
+  a hold set between the tool's `hold status` and its merge is missed.
+- **The hold failed open.** `hold status` found its state through the current folder, and a folder with
+  no config fell back to an empty state: `HOLD none`, exit 0, with a hold set. An outside tool runs from
+  anywhere, so `--config` now names the state and a folder with no config is an error.
+
 ## The dispatch prompt is the first user message, not the first line (0.2.37)
 
 An owner's trial on Claude Code 2.1.352 had a background supervisor run `stu-ctx --nonce <n>`
