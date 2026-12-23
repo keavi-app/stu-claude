@@ -17,9 +17,9 @@
   stu-fleet lock merge-row ROW --pr N --sha SHA [--token T]
                                         merge through the row's `merge_command`; the slug, method,
                                         command and whether a lock is needed come from the config
-  stu-fleet lock gated --slug OWNER/REPO --pr N
-                                        `GATED <sha>`: the SHA the gate last passed to merge-row,
-                                        or `GATED none`
+  stu-fleet lock gated --slug OWNER/REPO --pr N [--sha SHA]
+                                        `GATED <sha>`: the SHA the gate last passed, or `GATED none`.
+                                        merge-row records it; --sha records a PASS held before it
   stu-fleet handed-over --objective PATH
                                         closed units whose PR was handed to the owner by
                                         merge-row and now needs the gate again
@@ -627,9 +627,20 @@ def gated_key(slug, pr):
     return "%s#%s" % (slug.lower(), pr)
 
 
+def record_gated(doc, a):
+    """Record the SHA the gate passed; the command's asks count only at one SHA. Keeps the newest 500."""
+    key, gated = gated_key(a["slug"], a["pr"]), doc["gated"]
+    was = gated.get(key, {})
+    gated[key] = {"sha": a["sha"], "at": stamp(), "asks": was.get("asks", 0) if was.get("sha") == a["sha"] else 0}
+    for old in sorted(gated, key=lambda k: gated[k].get("at", ""))[:-500]:
+        del gated[old]
+
+
 def command_rows():
-    """-> {slug (lower case): row environment} of the config's rows that set `merge_command`; {} with
-    no config. A config that cannot be read is an error, never "no such rows"."""
+    """-> a function from a slug to its row's {REPO_SLUG, MERGE_COMMAND, MERGE_METHOD}, or None when
+    that row sets no `merge_command` (always None with no config). A row that cannot be resolved is an
+    error, never "no such row". A flat config describes one repo, so its key covers every slug asked
+    about: kept outside a checkout it cannot say which repo that is, and the current folder may be another."""
     sys.path.insert(0, HERE)
     import stu_env
     try:
@@ -638,16 +649,21 @@ def command_rows():
             raw = stu_env._load(os.path.expanduser(named))["rows"]
         else:
             raw = stu_env.resolve(require_config=True, forge_lookup=False)["_ROWS"]
-        out = {}
-        for r in raw:
-            if (r.get("merge_command") or "").strip():
-                env = stu_env.resolve(repo=None if r.get("_flat") else r["name"])
-                out[env["REPO_SLUG"].lower()] = env
-        return out
     except (stu_env.NoConfig, stu_env.NotInRepo):
-        return {}
+        return lambda slug: None
     except (stu_env.ConfigError, OSError) as e:
         raise Fail(EXIT_ERROR, "cannot read the Stu config: %s" % e)
+    keyed = [r for r in raw if (r.get("merge_command") or "").strip()]
+    if keyed and keyed[0].get("_flat"):
+        r = keyed[0]
+        return lambda slug: {"REPO_SLUG": slug, "MERGE_COMMAND": r["merge_command"].strip(),
+                             "MERGE_METHOD": r.get("merge_method") or "squash"}
+    try:
+        found = [stu_env.resolve(repo=r["name"]) for r in keyed]
+    except (stu_env.NoConfig, stu_env.NotInRepo, stu_env.ConfigError) as e:
+        raise Fail(EXIT_ERROR, "cannot resolve a merge_command row: %s" % e)
+    by_slug = {env["REPO_SLUG"].lower(): env for env in found}
+    return lambda slug: by_slug.get(slug.lower())
 
 
 def command_argv(env, pr, sha):
@@ -925,6 +941,12 @@ def cmd_lock(sub, a):
             return 0
     if sub == "gated":
         need(a, "slug", "pr")
+        if a.get("sha"):
+            if len(a["sha"]) != 40:
+                raise Fail(EXIT_USAGE, "--sha must be the full 40 characters")
+            with Locked(state_path(True)) as st:
+                record_gated(st.doc, a)
+                st.save()
         rec = load(state_path(True))["gated"].get(gated_key(a["slug"], a["pr"]))
         print("GATED %s" % ((rec or {}).get("sha") or "none"))
         return 0
@@ -936,7 +958,7 @@ def cmd_lock(sub, a):
         need(a, "method")
         if bool(a.get("token")) == bool(a.get("no-lock")):
             raise Fail(EXIT_USAGE, "give one of --token or --no-lock")
-        if sub == "merge-at" and a["slug"].lower() in command_rows():
+        if sub == "merge-at" and command_rows()(a["slug"]):
             print("ERROR merge-command %s merges through its merge_command; use stu-fleet lock merge-row" % a["slug"])
             return EXIT_ERROR
         with Locked(state_path(True)) as st:
@@ -951,16 +973,11 @@ def cmd_lock(sub, a):
                 lock["acted"], lock["writing"] = a["token"], True  # on disk before the write starts
                 st.save()
             if command:
-                key = gated_key(a["slug"], a["pr"])
-                was = doc["gated"].get(key, {})
-                doc["gated"][key] = {"sha": a["sha"], "at": stamp(),
-                                     "asks": was.get("asks", 0) if was.get("sha") == a["sha"] else 0}
-                for old in sorted(doc["gated"], key=lambda k: doc["gated"][k].get("at", ""))[:-500]:
-                    del doc["gated"][old]
+                record_gated(doc, a)
                 st.save()
                 code, known = command_act(command, a["sha"], st)
                 if code == EXIT_OWNER:
-                    doc["gated"][key]["asks"] += 1
+                    doc["gated"][gated_key(a["slug"], a["pr"])]["asks"] += 1
                 if known and not a.get("no-lock"):
                     del lock["writing"]
                 try:
@@ -3443,10 +3460,10 @@ def handed_over(path):
                 last[m.group(1)] = m.groups()[1:]  # the latest pass of a unit gated twice
     last = {u: v for u, v in last.items() if u in facts["closed"] and u not in facts["merged"]
             and u not in facts["dropped"]}
-    rows_ = command_rows() if last else {}
+    row_of = command_rows() if last else None
     out = []
     for uid, (slug, pr, sha) in last.items():
-        env = rows_.get(slug.lower())
+        env = row_of(slug)
         if not env:
             continue
         doc = load(state_path(True))
@@ -4530,7 +4547,7 @@ SPEC = {
     ("lock", "arm"): (("slug", "pr", "sha", "method", "label", "token"), ("no-auto", "no-lock")),
     ("lock", "merge-at"): (("slug", "pr", "sha", "method", "token"), ("no-lock", "admin")),
     ("lock", "merge-row"): (("pr", "sha", "token"), ()),
-    ("lock", "gated"): (("slug", "pr"), ()),
+    ("lock", "gated"): (("slug", "pr", "sha"), ()),
     ("handed-over", None): (("objective",), ()),
 }
 # commands whose first argument after the subcommand is the program file

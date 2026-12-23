@@ -511,6 +511,9 @@ again on a later cycle, never again in the same cycle, and never relay a saved g
 history only. Keep working every other unit. You never run `stu-fleet` yourself and never clear a
 hold or lock.
 
+A `REASON: merged before the gate passed it` does not change on a second look: park the unit with a
+question naming the PR and its merge commit, and never gate it again unasked.
+
 A red gating check is read before any rerun, never rerun blind.
 
 ## Relaying a gate return: one line per field

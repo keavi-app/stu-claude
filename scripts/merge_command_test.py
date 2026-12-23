@@ -211,6 +211,34 @@ def test_state_from_any_folder():
     check("an unreadable config is an error", e.run("hold", "status", "--config", e.t("nope"), config=False)[0], 3)
 
 
+def test_flat_config_from_any_folder():
+    e = env()
+    e.config = write(e.t("flat", "x.md"), "---\nowner: o\nproject: demo\nmerge_command: %s merge {slug}#{pr} --sha {sha}\n"
+                     "---\n" % e.tool)
+    for name, cwd in (("no repo", e.tmp), ("another repo", e.t("other")), ("its repo", e.t("app"))):
+        rc, out = e.run("lock", "merge-at", "--slug", SLUG, "--pr", "5", "--sha", SHA, "--method", "squash",
+                        "--no-lock", cwd=cwd)
+        check("flat config: merge-at refused from %s" % name, (rc, out[0].startswith("ERROR merge-command")), (3, True))
+        e.pr("merged")
+        check("flat config: handed-over from %s" % name,
+              e.run("handed-over", "--objective", objective(e), cwd=cwd)[1][0].split()[0], "READY")
+    check("and nothing merged", [c for c in e.lines("forge-calls") if "merge-at" in c] + e.lines("calls"), [])
+
+
+def test_gate_records_a_held_pass():
+    e = env()
+    at = ("--slug", SLUG, "--pr", "5")
+    check("recorded", e.run("lock", "gated", *at, "--sha", SHA), (0, ["GATED " + SHA]))
+    check("read back", e.run("lock", "gated", *at)[1], ["GATED " + SHA])
+    check("a short sha is refused", e.run("lock", "gated", *at, "--sha", SHA[:9])[0], 2)
+    e.checks(0)
+    check("a held pass alone is never `approved`", e.run("handed-over", "--objective", objective(e))[1], ["OK"])
+    e.does(10, "risk 8")
+    e.merge()
+    e.run("lock", "gated", *at, "--sha", SHA)
+    check("recording again keeps the command's ask", e.run("handed-over", "--objective", objective(e))[1][0][:5], "READY")
+
+
 def objective(e, passed="app#1@%s#5@%s" % (SLUG, SHA), closed="app#1", merged="NONE"):
     return write(e.t("obj.md"), "# O\n\nCycle cap: 4\nMode: plain\n\n| ID | What it is |\n|---|---|\n| app#1 | x |\n\n"
                  "## Scoreboard\n\nRun state: stopped — DONE\nCycles used: 1/4\nClosed: %s\nMerged: %s\nPassed: %s\n"
@@ -309,6 +337,7 @@ def test_fleet_returns_to_a_finished_run():
 
 for t in (test_every_exit_code, test_no_reason_is_unknown, test_timeout_and_missing_command,
           test_hold_and_lock_are_re_read, test_merge_at_never_stands_in, test_state_from_any_folder,
+          test_flat_config_from_any_folder, test_gate_records_a_held_pass,
           test_gated_and_handed_over, test_fleet_returns_to_a_finished_run):
     t()
 for e in ENVS:

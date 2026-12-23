@@ -1049,7 +1049,11 @@ merge command, one that checks the review, the risk score, CI and conflicts in c
   hold a PR the command would merge. Without the record, that PR would be gated, held, found
   approved and gated again for ever.
 - **The gated SHA is kept by the script.** A direct row leaves no provenance comment, so a PR merged
-  elsewhere was confirmed at whatever head it had. `merge-row` records the SHA before it runs.
+  elsewhere was confirmed at whatever head it had. `merge-row` records the SHA before it runs, and a
+  gate held by an extra row records it itself. With no record nothing is confirmed: the owner can
+  approve in the tool before any gate ran, and that landing is a question for them.
+- **A flat config's key covers any slug.** Kept outside a checkout, such a config takes its repo from the current
+  folder. Review found that `merge-at` run from elsewhere then missed the key and merged through the forge.
 - **What stays open.** A merge the tool makes on the owner's approval does not take the merge lock, and
   a hold set between the tool's `hold status` and its merge is missed.
 - **The hold failed open.** `hold status` found its state through the current folder, and a folder with

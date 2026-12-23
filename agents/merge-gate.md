@@ -531,7 +531,9 @@ PASSes held: on a PR dispatch, whatever the mode, do exactly what report-only do
 mode") in place of the mode's own action. Nothing is commented, labelled, armed, merged or
 locked, and `REASON` is `held: <row>: <the command's output, on one line>` (every held row, when
 several hold). A held PASS is a PASS for after-pass steps, as on report-only: `when: pass` steps
-run, and `when: landed` steps and the tag step do not (nothing landed). On a branch dispatch a held row is `GATE: FAIL`, `REASON: held: <row>: ... (no PR to
+run, and `when: landed` steps and the tag step do not (nothing landed). On a row with a
+`MERGE_COMMAND`, also run `stu-fleet lock gated --slug <REPO_SLUG> --pr <pr> --sha <sha>`: it records the
+SHA you passed, so the owner's merge can be confirmed later. On a branch dispatch a held row is `GATE: FAIL`, `REASON: held: <row>: ... (no PR to
 hand to the owner)`. On a label-handoff row where the label also gates CI (the OPEN path ran no CI
 row), a held row is `GATE: FAIL` too, `REASON: held: <row>: ... (CI runs only once the label is
 applied, so it has not run)`: a hand-off must carry the same CI evidence as a PASS, and applying
@@ -844,7 +846,9 @@ checked.**
 2. **Confirm it landed, yourself, against the gated SHA.** The gated SHA is the one in the latest
    provenance comment (read it back as in "First"). On a row with a `MERGE_COMMAND` it is the one
    `stu-fleet lock gated --slug <REPO_SLUG> --pr <pr>` prints as `GATED <sha>`: the owner's approval
-   can land such a PR with no gate running. With none (`GATED none`), a merged PR was merged by someone
+   can land such a PR with no gate running. **`GATED none` there means no gate ever passed this PR:
+   `GATE: FAIL`, `LANDED: NO`, `REASON: merged before the gate passed it`**, the merge commit and head
+   named, and no `when: landed` or tag step. On any other row with none, a merged PR was merged by someone
    else: use `pr-state`'s final `HEAD_SHA` as the gated SHA, and say `merged without gate
    provenance` in `REASON`. Then:
 
